@@ -87,11 +87,30 @@ python3 pipeline/profiles.py suggest                     # pools that look like 
 
 ## Grading
 
-On the page: **seen it?** If yes, give stars for how much you enjoyed it. If
-no, give dots for how much you want to watch it, or **never**. There's also a
-keyboard review session for working through a backlog, a watchlist (with
-"watched it → rate"), and **Re-weigh**, which runs the whole loop in the
-background and reloads:
+The page opens on one film at a time. Every verdict is two arrow keys:
+
+| | ← against | → for | ↑ strongly for | ↓ strongly against |
+|---|---|---|---|---|
+| **← haven't seen** | a firm no (`miss_max`) | want to see (`hit_min`, watchlist) | one above `hit_min` | never |
+| **→ seen it** | didn't like (`dislike_max`) | a hit (`hit_min`) | one above `hit_min` | hated it (1) |
+
+The landings come from the profile's scale, so "for" always lands on a hit.
+After a verdict, ↑ / ↓ move it one rung (the next film is waiting on ← or →,
+so up and down are free): on `top-heavy`, →↑↑ is a 5★ heavy seed in three
+presses. Space skips, Z or Backspace undoes, Esc cancels a half-made verdict,
+⌘K jumps to any pool, genre, profile or film, ? shows the keys.
+
+A strong verdict re-ranks the rest of the reel on the spot: up to three
+look-alikes (same director, shared seed paths, genres) jump to the front after
+a like or want, or drop to the back after a hate or never. That order lives
+only in the page; the next recut replaces it.
+
+Tabs: **Grade**, **Sort** (every verdict in four groups — liked, want to see,
+didn't like, not for me — split by rung; select one and move it with the
+arrows), **Watchlist** (with "watched it → rate") and **Reel** (the poster
+sheet). The header switches pool, genre and profile. **Recut** shows how many
+verdicts you've given since the reel was cut and runs the whole loop in the
+background:
 
 pull grades → tune weights → promote seeds → crawl → score → report → build
 

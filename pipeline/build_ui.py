@@ -16,6 +16,7 @@ JSON blob. Grading state's storage is swappable via MODE:
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
@@ -130,6 +131,9 @@ def main():
         "scale": {k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "seed_tiers",
                                      "rating_tips", "interest_tips", "description")},
         "mode": MODE,
+        # Verdicts newer than this count toward "since the last cut" on the
+        # Recut button.
+        "built_at": int(time.time() * 1000),
     }
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
 
@@ -165,1044 +169,1065 @@ def unscored(rec):
     }
 
 
-HTML_TEMPLATE = r"""<title>Dailies</title>
+HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinescope</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Cinzel:wght@600;700;900&family=Oswald:wght@400;500;600;700&display=swap">
 <style>
+/* ---- tokens: a studio-ident black. Chrome for titles, one phosphor green
+   for "for"; everything "against" stays in silver. One palette in both themes. ---- */
 :root{
-  --bg:#eef0ef; --surface:#ffffff; --surface-2:#e4e6e4; --border:#d3d6d3;
-  --text:#17191a; --text-dim:#5b5f60; --text-faint:#8a8e8e;
-  --accent:#b6702a; --accent-soft:rgba(182,112,42,.12); --accent-strong:#8f5a21;
-  --teal:#2f8276; --teal-soft:rgba(47,130,118,.14);
-  --plus:#3f8a52; --plus-soft:rgba(63,138,82,.14);
-  --minus:#b3433b; --minus-soft:rgba(179,67,59,.13);
-  --shadow:0 1px 2px rgba(20,20,18,.06), 0 6px 20px -8px rgba(20,20,18,.12);
-  --sprocket:#cfd2cf;
-  color-scheme: light;
+  --bg:#050505; --ink:#f3f0e8; --mute:#8b877e; --line:#232220; --fill:#0f0f0e; --fill2:#1d1c1a;
+  --acc:#2ee88a; --on-acc:#02130a; --acc-soft:rgb(46 232 138/.12); --glow:0 0 18px rgb(46 232 138/.45);
+  --shade:rgb(0 0 0/.7);
+  --chrome:linear-gradient(180deg,#ffffff 0%,#e4e7eb 34%,#8d949e 49%,#2b2f35 51%,#aab1ba 66%,#f2f4f6 100%);
+  --silver:linear-gradient(180deg,#fafafa,#c9ccd1 48%,#9ba1a9 52%,#e6e8eb);
+  --font:Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --title:Cinzel,"Trajan Pro",Georgia,serif;
+  --bill:Oswald,"Arial Narrow",Impact,sans-serif;
+  --ease:cubic-bezier(.2,.7,0,1); --t1:110ms; --t2:220ms; --t3:380ms;
+  color-scheme:dark;
 }
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    --bg:#0e1011; --surface:#17191b; --surface-2:#1e2123; --border:#2b2e30;
-    --text:#ece9e2; --text-dim:#9a9d9f; --text-faint:#6c6f71;
-    --accent:#e0a059; --accent-soft:rgba(224,160,89,.14); --accent-strong:#f0b571;
-    --teal:#5db8aa; --teal-soft:rgba(93,184,170,.14);
-    --plus:#6cb97e; --plus-soft:rgba(108,185,126,.16);
-    --minus:#d9726a; --minus-soft:rgba(217,114,106,.15);
-    --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 28px -10px rgba(0,0,0,.55);
-    --sprocket:#2f3234;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"]{
-  --bg:#0e1011; --surface:#17191b; --surface-2:#1e2123; --border:#2b2e30;
-  --text:#ece9e2; --text-dim:#9a9d9f; --text-faint:#6c6f71;
-  --accent:#e0a059; --accent-soft:rgba(224,160,89,.14); --accent-strong:#f0b571;
-  --teal:#5db8aa; --teal-soft:rgba(93,184,170,.14);
-  --plus:#6cb97e; --plus-soft:rgba(108,185,126,.16);
-  --minus:#d9726a; --minus-soft:rgba(217,114,106,.15);
-  --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 28px -10px rgba(0,0,0,.55);
-  --sprocket:#2f3234;
-}
+@view-transition{navigation:auto}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font);
+  font-variant-numeric:tabular-nums;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+img{max-width:100%;display:block}
+.kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 4px;font-size:12px;
+  font-weight:600;color:var(--mute);border:1px solid var(--line);border-radius:4px;line-height:1}
 
-*{box-sizing:border-box}
-body{
-  margin:0; background:var(--bg); color:var(--text);
-  font-family:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-  padding:0 20px; padding-block:28px 72px;
-}
-.wrap{max-width:860px; margin:0 auto}
-h1,h2,h3{font-family:"Fraunces",Georgia,serif; text-wrap:balance; margin:0}
-.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
-a{color:var(--accent-strong)}
+/* ---- header ---- */
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 90%,transparent);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hrow{display:flex;align-items:center;gap:8px;padding:10px max(16px,3vw);min-height:56px}
+.mark{display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;letter-spacing:-.03em;margin-right:10px}
+.mark i{width:14px;height:14px;border-radius:50%;background:var(--acc);position:relative;flex:none}
+.mark i::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--bg)}
+.pick{white-space:nowrap;flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;
+  border-radius:18px;background:var(--fill);font-weight:600;font-size:14px;transition:background var(--t1)}
+.pick:hover{background:var(--fill2)}
+.pick small{color:var(--mute);font-weight:500;font-size:13px}
+.pick svg{width:10px;height:10px;opacity:.6}
+.pick.static{cursor:default}.pick.static:hover{background:var(--fill)}
+.sp{flex:1}
+.ghostbtn{height:36px;padding:0 10px;border-radius:18px;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px}
+.ghostbtn:hover{background:var(--fill)}
+.recut{flex:none;display:flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:18px;
+  background:var(--ink);color:var(--bg);font-weight:600;font-size:14px;transition:transform var(--t1)}
+.recut:active{transform:scale(.97)}
+.recut .ct{background:var(--acc);color:var(--on-acc);border-radius:9px;min-width:18px;height:18px;font-size:12px;
+  display:grid;place-items:center;padding:0 5px}
+.recut .ring{width:16px;height:16px}
+.avatar{flex:none;width:36px;height:36px;border-radius:50%;background:var(--fill);font-weight:700;font-size:14px}
+.tabs{display:flex;gap:22px;padding:0 max(16px,3vw);position:relative;overflow-x:auto;scrollbar-width:none}
+.tabs button{padding:10px 0 12px;font-weight:600;font-size:14px;color:var(--mute);white-space:nowrap;transition:color var(--t1)}
+.tabs button.on{color:var(--ink)}
+.tabs button span{font-weight:500;margin-left:5px}
+.tabs .bar{position:absolute;bottom:-1px;height:2px;background:var(--ink);
+  transition:left var(--t2) var(--ease),width var(--t2) var(--ease)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 max(16px,3vw) 10px}
+.chip{height:28px;padding:0 10px;border-radius:14px;background:var(--fill);font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px}
+.chip::after{content:"\00d7";color:var(--mute)}
 
-/* ---- masthead ---- */
-.masthead{display:flex; justify-content:space-between; align-items:flex-end;
-  gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:18px}
-.masthead .eyebrow{font-size:12px; letter-spacing:.14em; text-transform:uppercase;
-  color:var(--accent-strong); font-weight:600; margin-bottom:6px}
-.masthead h1{font-size:40px; font-weight:600; font-variation-settings:"SOFT" 60,"WONK" 1}
-.masthead .sub{color:var(--text-dim); font-size:14.5px; margin-top:4px; max-width:46ch}
-.stats{display:flex; gap:18px; flex-wrap:wrap}
-.stat{text-align:right}
-.stat .n{font-size:22px; font-weight:600}
-.stat .l{font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-faint)}
+/* ---- recut panel: grid-rows trick animates to its natural height ---- */
+.rc{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--t3) var(--ease)}
+.rc.open{grid-template-rows:1fr;border-top:1px solid var(--line)}
+.rc>div{overflow:hidden}
+.rc .in{padding:14px max(16px,3vw) 16px;display:grid;gap:10px}
+.rc .top{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.rc .top b{font-weight:700;font-size:16px}
+.rc .top .ln{color:var(--mute);font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc .top button{font-size:13px;font-weight:600;color:var(--mute)}
+.rc .top button:hover{color:var(--ink)}
+.rc .err{color:var(--ink);font-weight:600;font-size:14px}
+.rc pre{margin:0;max-height:220px;overflow:auto;background:var(--fill);border-radius:6px;padding:10px 12px;
+  font:12px/1.55 ui-monospace,Menlo,monospace;color:var(--mute);white-space:pre-wrap}
+.steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.st{display:grid;gap:6px;font-size:12px;color:var(--mute)}
+.st i{height:4px;background:var(--fill2);border-radius:2px;overflow:hidden;display:block}
+.st i::after{content:"";display:block;height:100%;width:var(--w,0%);background:var(--ink);transition:width .4s var(--ease)}
+.st.now{color:var(--ink);font-weight:600}
+.st.now i::after{background:var(--acc);animation:breathe 1.2s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.55}}
 
-/* ---- profile / pool nav ---- */
-nav.pools{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 14px}
-nav.pools a{font-size:13px; padding:5px 11px; border-radius:999px; border:1px solid var(--border);
-  color:var(--text-dim); text-decoration:none; background:var(--surface)}
-nav.pools a.on{border-color:var(--accent); color:var(--accent-strong); background:var(--accent-soft); font-weight:600}
-nav.pools .sep{flex:1}
-nav.pools select{font:inherit; font-size:13px; padding:4px 8px; border-radius:8px;
-  border:1px solid var(--border); background:var(--surface); color:var(--text)}
-.pool-tag{font-size:11px; padding:1px 7px; border-radius:999px; background:var(--teal-soft); color:var(--teal);
-  margin-left:6px; vertical-align:middle; font-weight:600}
+/* ---- popovers, palette, help ---- */
+.pop{position:fixed;z-index:40;min-width:260px;max-width:min(380px,calc(100vw - 32px));max-height:70vh;overflow:auto;
+  background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px -12px var(--shade);padding:6px;
+  opacity:0;transform:translateY(-6px) scale(.98);transform-origin:top left;pointer-events:none;
+  transition:opacity var(--t1),transform var(--t2) var(--ease)}
+.pop.open{opacity:1;transform:none;pointer-events:auto}
+.pop h6{margin:8px 10px 4px;font-size:12px;font-weight:600;color:var(--mute)}
+.pop .hint{margin:4px 10px 8px;font-size:13px;color:var(--mute)}
+.pop code{font:12px ui-monospace,Menlo,monospace;background:var(--fill);padding:1px 5px;border-radius:4px;color:var(--ink)}
+.opt{display:flex;width:100%;text-align:left;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;min-height:44px}
+.opt:hover,.opt.hl{background:var(--fill)}
+.opt .l{flex:1}
+.opt .l b{display:block;font-weight:600;font-size:14px}
+.opt .l em{font-style:normal;color:var(--mute);font-size:13px}
+.opt .c{color:var(--mute);font-size:13px}
+.opt .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.opt.on .dot{background:var(--acc)}
+.opt .tick{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--line);flex:none;display:grid;place-items:center}
+.opt.on .tick{background:var(--ink);border-color:var(--ink)}
+.opt.on .tick::after{content:"";width:7px;height:4px;border:2px solid var(--bg);border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.scrim{position:fixed;inset:0;z-index:39;pointer-events:none;transition:background var(--t2)}
+.scrim.open{pointer-events:auto}
+.scrim.dim{background:rgb(0 0 0/.35)}
+.pal{left:50%;top:12vh;transform:translate(-50%,-8px) scale(.98);width:min(560px,calc(100vw - 32px));max-width:none;padding:0}
+.pal.open{transform:translate(-50%,0)}
+.pal input{width:100%;border:0;border-bottom:1px solid var(--line);background:none;font:500 18px var(--font);padding:16px 18px;color:var(--ink);outline:none}
+.pal .list{max-height:52vh;overflow:auto;padding:6px}
+.help{left:50%;top:10vh;transform:translate(-50%,-8px) scale(.98);width:min(640px,calc(100vw - 32px));max-width:none;padding:20px 22px}
+.help.open{transform:translate(-50%,0)}
+.help h2{margin:0 0 12px;font-size:22px;font-weight:800;letter-spacing:-.02em}
+.help .g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.help h3{margin:0 0 6px;font-size:14px}
+.help .k{display:grid;grid-template-columns:3.6em minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:13.5px;align-items:center}
+.help .k b.pos{color:var(--acc)}
+.help p{font-size:13.5px;color:var(--mute);margin:12px 0 0}
+.help p b{color:var(--ink)}
 
-/* ---- methodology strip ---- */
-details.method{background:var(--surface); border:1px solid var(--border); border-radius:10px;
-  padding:12px 16px; margin-bottom:16px; box-shadow:var(--shadow)}
-details.method summary{cursor:pointer; font-size:13px; font-weight:600; color:var(--text-dim);
-  list-style:none; display:flex; align-items:center; gap:8px}
-details.method summary::-webkit-details-marker{display:none}
-details.method summary::before{content:"\25B8"; color:var(--accent); transition:transform .15s}
-details.method[open] summary::before{transform:rotate(90deg)}
-.method-body{padding-top:12px; font-size:13px; color:var(--text-dim); line-height:1.55}
-.chan-legend{display:flex; flex-wrap:wrap; gap:14px; margin-top:10px}
-.chan-legend .ch{display:flex; align-items:center; gap:6px; font-size:12px}
-.chan-legend .sw{width:10px; height:10px; border-radius:2px}
+/* ---- main ---- */
+main{padding:0 max(16px,3vw) 80px}
+.enter>*{animation:rise var(--t3) var(--ease) both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+.ps{container-type:inline-size;position:relative;aspect-ratio:2/3;background:var(--fill);overflow:hidden;border-radius:4px}
+.ps::before{content:attr(data-i);position:absolute;inset:0;display:grid;place-items:center;font-weight:800;
+  font-size:42cqi;color:var(--fill2)}
+.ps img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:scale(1.02);
+  transition:opacity var(--t3) var(--ease),transform .7s var(--ease)}
+.ps img.ok{opacity:1;transform:none}
 
-/* ---- tally bar ---- */
-.tally{position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:18px;
-  background:var(--surface); border:1px solid var(--border); border-radius:10px;
-  padding:10px 16px; margin-bottom:18px; box-shadow:var(--shadow); flex-wrap:wrap}
-.tally .t-item{display:flex; align-items:baseline; gap:6px; font-size:13px; color:var(--text-dim)}
-.tally .t-item b{font-size:16px; color:var(--text); font-family:"IBM Plex Mono",monospace}
-.tally .spacer{flex:1}
-.tally label{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text-dim); cursor:pointer}
+/* ---- grade: one film at a time ---- */
+.hud{padding-top:16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:4px}
+.hud div{background:var(--fill);border-radius:5px;padding:6px 8px;display:grid}
+.hud b{font-weight:800;font-size:20px;line-height:1.1}
+.hud small{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud .pos b{color:var(--acc)}
+.hud .rate{background:none;text-align:right}
+.stage{position:relative;padding-top:clamp(18px,2.5vw,32px)}
+.focus{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(20px,4vw,52px);align-items:start;background:var(--bg)}
+.focus .ps{border-radius:6px;width:100%;max-width:400px;justify-self:end}
+.ghost{position:absolute;left:0;right:0;pointer-events:none;z-index:3}
+.ex-l{animation:exl .3s var(--ease) forwards}.ex-r{animation:exr .3s var(--ease) forwards}
+.ex-u{animation:exu .3s var(--ease) forwards}.ex-d{animation:exd .3s var(--ease) forwards}
+@keyframes exl{to{opacity:0;transform:translateX(-70px) rotate(-1.5deg)}}
+@keyframes exr{to{opacity:0;transform:translateX(70px) rotate(1.5deg)}}
+@keyframes exu{to{opacity:0;transform:translateY(-50px)}}
+@keyframes exd{to{opacity:0;transform:translateY(50px)}}
+.fresh{animation:fin .32s var(--ease) both}
+@keyframes fin{from{opacity:0;transform:scale(.985)}}
+.stamp{position:absolute;left:12px;bottom:12px;z-index:2;background:var(--ink);color:var(--bg);font-weight:700;font-size:15px;padding:8px 12px;border-radius:4px}
+.stamp.pos{background:var(--acc);color:var(--on-acc)}
+.side{display:grid;gap:14px;align-content:start}
+.kick{font-size:13px;color:var(--mute);margin:0 0 8px;display:flex;gap:12px;flex-wrap:wrap}
+.kick b{color:var(--ink);font-weight:600}
+.kick .tag{background:var(--fill);color:var(--ink);border-radius:3px;padding:0 6px;font-weight:600}
+h1.t{font-weight:800;font-size:clamp(32px,4.8vw,60px);line-height:1;letter-spacing:-.035em;margin:0 0 12px;text-wrap:balance}
+.meta{font-size:15px;color:var(--mute);margin:0 0 12px}
+.meta b{color:var(--ink);font-weight:600}
+.syn{font-size:16px;line-height:1.5;max-width:58ch;margin:0 0 12px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.why{font-size:14px;color:var(--mute);margin:0;max-width:62ch}
+.why summary{cursor:pointer;list-style:none;display:inline-flex;gap:6px;font-weight:600;color:var(--ink)}
+.why summary::-webkit-details-marker{display:none}
+.why summary::after{content:"+";color:var(--mute);font-weight:500}
+.why[open] summary::after{content:"\2212"}
+.why .body{padding-top:10px;display:grid;gap:8px}
+.why .body b{color:var(--ink);font-weight:600}
+.chan{display:grid;grid-template-columns:4.5em minmax(0,1fr) 2.5em;gap:10px;align-items:center;font-size:13px}
+.chan i{height:4px;background:var(--fill2);border-radius:2px;display:block;overflow:hidden}
+.chan i::after{content:"";display:block;height:100%;width:var(--w);background:var(--ink)}
+.links{display:flex;gap:12px;font-size:13px}
+.links a{color:var(--mute)}
 
-/* ---- people strip ---- */
-.people{display:flex; flex-wrap:wrap; gap:7px; margin-bottom:22px}
-.people .chip{font-size:12px; padding:5px 10px; border-radius:20px; background:var(--surface-2);
-  border:1px solid var(--border); color:var(--text-dim)}
-.people .chip b{color:var(--text); font-weight:600}
+/* the compass: key 1 = seen or not, key 2 = for / against / strongly either */
+.cp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:". u ." "l c r" ". d .";
+  gap:6px;border-top:2px solid var(--ink);padding-top:14px}
+.cp button,.cp .c{min-height:52px;border-radius:6px;background:var(--fill);display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:2px;padding:6px 8px;text-align:center;transition:background var(--t1),color var(--t1),transform var(--t1)}
+.cp button b{font-weight:700;font-size:16px;line-height:1.15}
+.cp button small{font-size:12px;color:var(--mute);font-weight:500}
+.cp button:hover{background:var(--ink);color:var(--bg)}
+.cp button:hover small{color:inherit;opacity:.7}
+.cp button.pos:hover{background:var(--acc);color:var(--on-acc)}
+.cp button:active{transform:scale(.97)}
+.cp .l{grid-area:l}.cp .r{grid-area:r}.cp .u{grid-area:u}.cp .d{grid-area:d}
+.cp .c{grid-area:c;background:none;border:1.5px solid var(--line);font-weight:700;font-size:15px}
+.cp .c small{font-weight:500;font-size:12px;color:var(--mute)}
+.cp.armed .c{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.cp.armed .c small{color:inherit;opacity:.7}
+.cp .off{background:none;border:1.5px dashed var(--line);pointer-events:none}
+.cp .off b{font-weight:500;font-size:13px;color:var(--mute)}
+.cp.armed button{animation:pop .22s var(--ease) both}
+@keyframes pop{from{transform:scale(.94);opacity:.4}}
+.last{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:12px;padding:10px 12px;
+  background:var(--fill);border-radius:6px}
+.last .ps{border-radius:3px}
+.last .tt b{display:block;font-weight:700;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.last .tt span{font-size:13px;color:var(--mute)}
+.last .tt em{font-style:normal;font-weight:600;color:var(--ink)}
+.last .tt em.pos{color:var(--acc)}
+.ladder{display:flex;gap:3px;align-items:center}
+.ladder i{width:14px;height:6px;border-radius:2px;background:var(--fill2);transition:background var(--t1),transform var(--t2) var(--ease)}
+.ladder i.on{background:var(--ink)}.ladder i.on.pos{background:var(--acc)}
+.ladder i.cur{transform:scaleY(1.9)}.ladder i.nv{width:8px}
+.adj{display:flex;gap:4px;margin-left:8px}
+.adj button{width:28px;height:28px;border-radius:4px;background:var(--bg);font-weight:700;font-size:13px}
+.adj button:hover{background:var(--ink);color:var(--bg)}
+.bump{animation:bump .3s var(--ease)}
+@keyframes bump{40%{transform:scale(1.015)}}
+.echo{font-size:13px;color:var(--mute);margin:8px 0 0;min-height:20px}
+.echo b{color:var(--acc);font-weight:600}.echo b.neg{color:var(--ink)}
+.strip{display:flex;gap:8px;margin-top:clamp(20px,3vw,36px);overflow-x:auto;padding:6px 0;scrollbar-width:thin}
+.strip button{flex:0 0 64px;opacity:.45;transition:opacity var(--t1),transform var(--t2) var(--ease)}
+.strip button:hover{opacity:.85}
+.strip button.on{opacity:1;transform:translateY(-4px)}
+.strip button.up{animation:up .5s var(--ease)}
+.strip button.up .ps{box-shadow:0 0 0 2px var(--acc)}
+@keyframes up{from{transform:translateX(40px);opacity:0}}
 
-/* ---- reel / cards ---- */
-.reel{display:flex; flex-direction:column; gap:10px}
-.card{position:relative; background:var(--surface); border:1px solid var(--border);
-  border-radius:12px; padding:14px 18px 14px 28px; box-shadow:var(--shadow);
-  display:flex; gap:14px; align-items:flex-start;
-  transition:opacity .15s, transform .15s;}
-.card.heavy{border-color:var(--plus); box-shadow:var(--shadow), inset 3px 0 0 -1px var(--plus)}
-.card.light{border-color:var(--teal)}
-.card.minus{opacity:.46}
-.card.cold{opacity:.7}
-.card.want{border-color:var(--accent)}
-.card .sprockets{position:absolute; left:0; top:0; bottom:0; width:12px;
-  background-image:radial-gradient(circle, var(--sprocket) 2.5px, transparent 2.6px);
-  background-size:12px 16px; background-position:center top 10px; background-repeat:repeat-y;
-  border-right:1px solid var(--border); border-radius:12px 0 0 12px}
-.poster{flex:none; width:70px; height:105px; border-radius:6px; overflow:hidden;
-  background:var(--surface-2); box-shadow:var(--shadow)}
-.poster img{width:100%; height:100%; object-fit:cover; display:block}
-.poster .ph{width:100%; height:100%; display:flex; align-items:center; justify-content:center;
-  font-family:"Fraunces",Georgia,serif; font-size:26px; color:var(--text-faint)}
-.card-body{flex:1; min-width:0}
-.card-top{display:flex; justify-content:space-between; gap:14px; align-items:flex-start}
-.card-head{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap}
-.rank{font-family:"IBM Plex Mono",monospace; color:var(--text-faint); font-size:13px; min-width:2.4em}
-.title{font-family:"Fraunces",Georgia,serif; font-size:19px; font-weight:600}
-.year{color:var(--text-faint); font-size:13px}
-.score{font-family:"IBM Plex Mono",monospace; font-size:13px; color:var(--accent-strong); font-weight:600; flex:none}
-.meta{color:var(--text-dim); font-size:13px; margin-top:3px}
-.synopsis{color:var(--text); font-size:13.5px; margin-top:7px; line-height:1.5; max-width:62ch}
-.why{color:var(--text-dim); font-size:12.5px; margin-top:7px; line-height:1.5}
-.why b{color:var(--text)}
-.stamp{position:absolute; top:12px; right:18px; font-size:11px; font-weight:700;
-  letter-spacing:.06em; text-transform:uppercase; padding:3px 8px; border-radius:5px}
-.stamp.heavy{color:var(--plus); background:var(--plus-soft)}
-.stamp.light{color:var(--teal); background:var(--teal-soft)}
-.stamp.minus{color:var(--minus); background:var(--minus-soft)}
-.stamp.maybe{color:var(--text-faint); background:var(--surface-2)}
-.stamp.want{color:var(--accent-strong); background:var(--accent-soft)}
-.stamp.cold{color:var(--text-dim); background:var(--surface-2)}
-.stamp.hint{color:var(--text-faint); background:transparent; border:1px dashed var(--border); font-weight:600}
+/* ---- reel: poster sheet ---- */
+.sheet{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:28px 18px;padding-top:24px}
+.tile{text-align:left;display:grid;gap:8px;align-content:start;transition:transform var(--t2) var(--ease);animation:rise var(--t3) var(--ease) both}
+.tile:hover{transform:translateY(-3px)}
+.tile .cap{display:flex;gap:8px;align-items:baseline}
+.tile .cap span{font-size:12px;color:var(--mute)}
+.tile .cap b{font-weight:700;font-size:14px;line-height:1.25;flex:1}
+.tile .vb{position:absolute;left:6px;top:6px;z-index:2;background:var(--ink);color:var(--bg);font-weight:600;font-size:12px;padding:3px 7px;border-radius:3px}
+.tile .vb.pos{background:var(--acc);color:var(--on-acc)}
+.tile.dim{opacity:.45}
 
-.meter{display:flex; gap:3px; margin-top:10px; align-items:center}
-.meter .seg{display:flex; align-items:center; gap:4px}
-.meter .lab{font-family:"IBM Plex Mono",monospace; font-size:10px; color:var(--text-faint); width:9px}
-.meter .bar{width:46px; height:6px; border-radius:3px; background:var(--surface-2); overflow:hidden}
-.meter .bar i{display:block; height:100%; border-radius:3px}
-.meter .g i{background:var(--accent)}
-.meter .t i{background:var(--teal)}
-.meter .p i{background:#9b7fd4}
-.meter .q i{background:var(--text-faint)}
-
-.actions{display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap}
-.stars{display:flex; gap:2px; align-items:center}
-.stars button{background:none; border:none; padding:2px; cursor:pointer; font-size:21px; line-height:1;
-  color:var(--border); transition:transform .1s, color .1s}
-.stars button:hover{transform:scale(1.15)}
-.stars button.lit{color:var(--accent)}
-.stars button.lit.weak{color:var(--teal)}
-.stars button.lit.bad{color:var(--minus)}
-.btn{font-family:"IBM Plex Sans",sans-serif; font-size:13px; font-weight:600; border-radius:20px;
-  padding:7px 15px; border:1px solid var(--border); background:var(--surface-2); color:var(--text);
-  cursor:pointer; display:flex; align-items:center; gap:6px; transition:all .12s}
-.btn:hover{filter:brightness(1.05)}
-.btn:active{transform:scale(.97)}
-.seen-q{display:flex; align-items:center; gap:6px}
-.seen-q .q{font-size:12.5px; color:var(--text-dim); font-weight:600; margin-right:2px}
-.seg{font-family:"IBM Plex Sans",sans-serif; font-size:12.5px; font-weight:600; padding:5px 13px;
-  border:1px solid var(--border); background:transparent; color:var(--text-dim); cursor:pointer;
-  border-radius:20px; transition:all .12s}
-.seg:hover{color:var(--text)}
-.seg.on.yes{color:var(--teal); border-color:var(--teal); background:var(--teal-soft)}
-.seg.on.no{color:var(--accent-strong); border-color:var(--accent); background:var(--accent-soft)}
-.pips button{font-size:15px; padding:4px 3px}
-.pips button.lit{color:var(--accent)}
-.pips button.lit.bad{color:var(--text-faint)}
-.scale-lab{font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--text-faint); margin-right:4px}
-.btn.never{background:transparent; font-weight:500; color:var(--text-faint); padding:5px 12px; font-size:12.5px}
-.btn.never.on{color:var(--minus); border-color:var(--minus); background:var(--minus-soft)}
-.hint{font-size:11.5px; color:var(--text-faint)}
-.triage-head{margin:26px 0 4px; font-size:12px; letter-spacing:.12em; text-transform:uppercase;
-  color:var(--text-faint); font-weight:600}
-.btn[disabled]{opacity:.5; cursor:wait}
-.gen-tags{font-size:11.5px; color:var(--text-faint); margin-left:2px}
-.btn.review{background:var(--accent-soft); border-color:var(--accent); color:var(--accent-strong)}
-.btn.reweigh{background:var(--teal-soft); border-color:var(--teal); color:var(--teal)}
-.btn.reweigh[disabled]{opacity:.6; cursor:wait}
-.tally .t-link{font:inherit; background:none; border:none; padding:0; cursor:pointer}
-.tally .t-link:hover{text-decoration:underline; color:var(--text)}
-.tally .t-link b{font-size:16px; color:var(--text); font-family:"IBM Plex Mono",monospace}
-
-/* ---- shared modal shell (review session, watchlist, re-weigh) ---- */
-.modal-overlay{position:fixed; inset:0; background:rgba(10,10,10,.6); z-index:50;
-  display:none; align-items:center; justify-content:center; padding:20px}
-.modal-overlay.open{display:flex}
-.modal-card{background:var(--surface); border:1px solid var(--border); border-radius:16px;
-  box-shadow:0 20px 60px -10px rgba(0,0,0,.4); width:100%; max-height:92vh;
-  overflow-y:auto; padding:20px 24px 24px}
-.modal-top{display:flex; justify-content:space-between; align-items:center; margin-bottom:14px}
-.modal-exit{background:none; border:none; color:var(--text-faint); font-size:13px; cursor:pointer;
-  padding:4px 8px}
-.modal-exit:hover{color:var(--text)}
-
-/* ---- review session ---- */
-.session-card{max-width:560px}
-.session-progress{font-family:"IBM Plex Mono",monospace; font-size:12.5px; color:var(--text-faint)}
-.session-body{display:flex; gap:18px; margin-bottom:18px}
-.session-poster{flex:none; width:140px; height:210px; border-radius:10px; overflow:hidden;
-  background:var(--surface-2); box-shadow:var(--shadow)}
-.session-poster img{width:100%; height:100%; object-fit:cover; display:block}
-.session-poster .ph{width:100%; height:100%; display:flex; align-items:center; justify-content:center;
-  font-family:"Fraunces",Georgia,serif; font-size:48px; color:var(--text-faint)}
-.session-info{flex:1; min-width:0}
-.session-info .title{font-size:24px; display:block}
-.session-info .year{font-size:15px}
-.session-info .meta{margin-top:6px}
-.session-info .synopsis{margin-top:10px}
-.session-info .why{margin-top:10px}
-.session-stage{border-top:1px solid var(--border); padding-top:16px}
-.session-prompt{font-family:"Fraunces",Georgia,serif; font-size:17px; margin-bottom:12px}
-.session-row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
-.session-big{font-family:"IBM Plex Sans",sans-serif; font-size:14.5px; font-weight:600;
-  border-radius:12px; padding:14px 18px; border:1px solid var(--border); background:var(--surface-2);
-  color:var(--text); cursor:pointer; flex:1; text-align:center; transition:all .12s}
-.session-big:hover{filter:brightness(1.06)}
-.session-big:active{transform:scale(.98)}
-.session-big.no:hover{border-color:var(--accent); color:var(--accent-strong)}
-.session-big.yes:hover{border-color:var(--teal); color:var(--teal)}
-.session-stars{display:flex; gap:6px}
-.session-stars button{background:var(--surface-2); border:1px solid var(--border); border-radius:10px;
-  width:46px; height:46px; font-size:20px; color:var(--text-faint); cursor:pointer; transition:all .1s}
-.session-stars button:hover{transform:scale(1.08)}
-.session-stars.rating button:hover, .session-stars.rating button.preview{color:var(--accent); border-color:var(--accent)}
-.session-stars.interest button:hover, .session-stars.interest button.preview{color:var(--teal); border-color:var(--teal)}
-.session-never{background:transparent; border:1px solid var(--border); border-radius:10px;
-  padding:0 16px; height:46px; color:var(--text-faint); font-weight:600; cursor:pointer}
-.session-never:hover{border-color:var(--minus); color:var(--minus)}
-.session-hint{font-size:11.5px; color:var(--text-faint); margin-top:10px}
-.session-done{text-align:center; padding:30px 10px}
-.session-done h2{margin-bottom:8px}
-.session-done p{color:var(--text-dim); font-size:14px; margin-bottom:20px}
-@media (max-width:480px){
-  .session-body{flex-direction:column}
-  .session-poster{width:100%; height:200px}
-  .session-stars button{width:38px; height:38px; font-size:17px}
-}
+/* ---- sort ---- */
+.intro{margin:24px 0 18px;color:var(--mute);max-width:66ch}
+.cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.col{display:grid;align-content:start;gap:2px}
+.col h3{font-weight:800;font-size:20px;line-height:1.1;margin:0;padding:10px 0 2px;border-top:2px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline}
+.col h3 small{font-weight:500;font-size:13px;color:var(--mute)}
+.col.pos h3{border-top-color:var(--acc)}
+.col .keys{font-size:12px;color:var(--mute)}
+.lv{font-size:12px;color:var(--mute);padding:10px 0 4px;display:flex;justify-content:space-between;gap:8px}
+.lv b{color:var(--ink);font-weight:600}
+.it{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:center;padding:5px 6px;border-radius:5px;text-align:left;transition:background var(--t1)}
+.it:hover{background:var(--fill)}
+.it.sel{background:var(--ink);color:var(--bg)}
+.it b{font-weight:600;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .ps{border-radius:2px}
+.it.moved{animation:moved .5s var(--ease)}
+@keyframes moved{from{background:var(--acc-soft)}}
+.nothing{font-size:13px;color:var(--mute);padding:6px 0}
 
 /* ---- watchlist ---- */
-.watchlist-card{max-width:620px}
-.wl-empty{color:var(--text-dim); font-size:14px; padding:20px 4px}
-.wl-row{display:flex; gap:12px; align-items:center; padding:10px 0;
-  border-bottom:1px solid var(--border)}
-.wl-row:last-child{border-bottom:none}
-.wl-poster{flex:none; width:44px; height:66px; border-radius:5px; overflow:hidden;
-  background:var(--surface-2)}
-.wl-poster img{width:100%; height:100%; object-fit:cover; display:block}
-.wl-poster .ph{width:100%; height:100%; display:flex; align-items:center; justify-content:center;
-  font-family:"Fraunces",Georgia,serif; font-size:18px; color:var(--text-faint)}
-.wl-info{flex:1; min-width:0}
-.wl-info .title{font-family:"Fraunces",Georgia,serif; font-size:15.5px; font-weight:600}
-.wl-info .year{color:var(--text-faint); font-size:12.5px; margin-left:4px}
-.wl-info .meta{color:var(--text-dim); font-size:12px; margin-top:2px}
-.wl-dots{flex:none; display:flex; gap:2px; font-size:13px}
-.wl-dots span{color:var(--border)}
-.wl-dots span.lit{color:var(--accent)}
-.wl-act{flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:6px}
-.wl-btn{background:var(--surface-2); border:1px solid var(--border); border-radius:8px;
-  color:var(--text-dim); font-size:12px; padding:4px 9px; cursor:pointer}
-.wl-btn:hover{color:var(--accent-strong); border-color:var(--accent)}
-.wl-stars{display:flex; gap:3px; align-items:center}
-.wl-stars button{background:none; border:none; font-size:19px; color:var(--border); cursor:pointer; padding:0 1px}
-.wl-stars button.preview{color:var(--accent)}
-.wl-tip{font-size:11.5px; color:var(--text-faint); min-height:14px; text-align:right}
-.wl-notice{background:var(--accent-soft); border-radius:8px; padding:9px 12px; margin:6px 0 4px;
-  font-size:13px; color:var(--text-dim); display:flex; justify-content:space-between; gap:10px; align-items:center}
-.wl-notice button{background:none; border:none; color:var(--accent-strong); cursor:pointer; font-size:13px; font-weight:600}
+.list{max-width:860px;padding-top:24px}
+.li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.li .tt b{font-weight:700;font-size:16px;line-height:1.2;display:block}
+.li .tt em{font-style:normal;font-size:13px;color:var(--mute)}
+.li .act{display:flex;gap:6px;align-items:center}
+.pill{height:36px;padding:0 14px;border-radius:18px;background:var(--fill);font-weight:600;font-size:13px}
+.pill:hover{background:var(--ink);color:var(--bg)}
+.mini{display:flex;gap:4px}
+.mini button{width:36px;height:36px;border-radius:5px;background:var(--fill);font-weight:700;font-size:15px}
+.mini button:hover{background:var(--acc);color:var(--on-acc)}
+.empty{padding:60px 0;color:var(--mute);font-size:15px;max-width:46ch}
+.empty b{display:block;color:var(--ink);font-weight:700;font-size:22px;margin-bottom:6px}
+.empty .row{display:flex;gap:8px;margin-top:18px}
 
-/* ---- re-weigh ---- */
-.reweigh-card{max-width:640px}
-.reweigh-intro{color:var(--text-dim); font-size:13.5px; line-height:1.55; margin-bottom:14px}
-.reweigh-status{display:flex; align-items:center; gap:10px; margin-bottom:10px; font-size:13px}
-.reweigh-spinner{width:14px; height:14px; border-radius:50%; border:2px solid var(--border);
-  border-top-color:var(--teal); animation:rw-spin .8s linear infinite}
-@keyframes rw-spin{to{transform:rotate(360deg)}}
-.reweigh-step{font-weight:600; color:var(--teal)}
-.reweigh-log{background:var(--surface-2); border:1px solid var(--border); border-radius:8px;
-  padding:10px 12px; font-family:"IBM Plex Mono",monospace; font-size:11.5px; line-height:1.6;
-  color:var(--text-dim); max-height:320px; overflow-y:auto; white-space:pre-wrap}
-.reweigh-error{color:var(--minus); font-size:13px; margin-top:10px; font-weight:600}
-.reweigh-done{color:var(--plus); font-size:13px; margin-top:10px; font-weight:600}
+.toast{position:fixed;left:50%;bottom:24px;z-index:60;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);
+  padding:12px 16px;border-radius:10px;font-size:14px;display:flex;gap:14px;align-items:center;
+  transition:opacity var(--t2),transform var(--t2) var(--ease);max-width:calc(100vw - 32px)}
+.toast.open{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast button{font-weight:700;color:var(--acc)}
 
-footer{margin-top:40px; padding-top:18px; border-top:1px solid var(--border);
-  color:var(--text-faint); font-size:12px; line-height:1.6}
 
-@media (max-width:480px){
-  .masthead h1{font-size:30px}
-  .stats{gap:12px}
-  .card{padding:12px 12px 12px 22px; gap:10px}
-  .poster{width:52px; height:78px}
-  .synopsis{max-width:none}
-  .stars button{font-size:18px}
-  .hint{width:100%; order:10}
+/* ===================== studio layer: late-90s production graphics ===================== */
+body{background:radial-gradient(120% 70% at 50% -10%,#16181b 0%,#050505 55%) fixed,#050505}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:70;opacity:.07;mix-blend-mode:screen;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+header{background:rgb(5 5 5/.86);border-bottom:1px solid #1a1a1a;box-shadow:0 1px 0 rgb(255 255 255/.03)}
+.chrome{background:var(--chrome);-webkit-background-clip:text;background-clip:text;color:transparent}
+.mark{font:900 19px/1 var(--title);letter-spacing:.14em;gap:10px}
+.mark span{background:var(--chrome);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 1px 0 rgb(0 0 0/.8))}
+.mark i{background:conic-gradient(from 200deg,#fff,#7d848e,#fff,#3a3f45,#fff);box-shadow:0 0 12px rgb(255 255 255/.25)}
+.mark i::after{background:#050505}
+.pick,.ghostbtn,.avatar{background:transparent;border:1px solid var(--line);font-family:var(--bill);text-transform:uppercase;letter-spacing:.1em;font-weight:500;font-size:13px}
+.pick:hover,.ghostbtn:hover{background:var(--fill2)}
+.pick small{font-family:var(--bill);letter-spacing:.08em;font-size:12px}
+.avatar{font-size:15px}
+.recut{background:var(--silver);color:#0a0a0a;font-family:var(--bill);text-transform:uppercase;letter-spacing:.14em;font-weight:600;font-size:13px;
+  box-shadow:inset 0 1px 0 #fff,0 0 0 1px #000,0 6px 20px -8px rgb(255 255 255/.25)}
+.recut .ct{box-shadow:var(--glow);font-family:var(--font);letter-spacing:0}
+.tabs button{font-family:var(--bill);text-transform:uppercase;letter-spacing:.16em;font-weight:500;font-size:13px}
+.tabs .bar{background:var(--silver);height:2px}
+.chip{background:transparent;border:1px solid var(--line);font-family:var(--bill);text-transform:uppercase;letter-spacing:.1em;font-size:12px}
+.kbd{border-color:#2c2b29;background:#0c0c0b}
+
+/* billing block: condensed caps, wide tracking */
+.kick,.meta,.hud small,.st,.lv,.col .keys,.links,.tile .cap span,.li .tt em,.rc .top .ln,.pop h6{
+  font-family:var(--bill);text-transform:uppercase;letter-spacing:.14em;font-size:12px}
+.meta{font-size:13px;letter-spacing:.12em;line-height:1.7}
+.meta b{color:var(--ink)}
+.kick .tag{background:transparent;border:1px solid var(--line)}
+h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text-transform:uppercase;
+  background:var(--chrome);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 rgb(0 0 0/.9)) drop-shadow(0 0 22px rgb(255 255 255/.08))}
+.syn{color:#cfcbc2}
+.why summary{font-family:var(--bill);text-transform:uppercase;letter-spacing:.14em;font-size:12px;font-weight:500}
+.chan i::after{background:var(--silver)}
+
+/* the poster sits in a projector beam */
+.focus>div:first-child::before{content:"";position:absolute;inset:-12% -20% -8%;z-index:-1;pointer-events:none;
+  background:radial-gradient(50% 45% at 50% 40%,rgb(255 255 255/.10),transparent 70%)}
+.focus .ps{box-shadow:0 0 0 1px #2a2a2a,0 30px 80px -20px rgb(0 0 0/.9),0 0 60px -10px rgb(255 255 255/.08);border-radius:2px}
+.ps{background:#0d0d0c;border-radius:2px}
+.ps::before{font-family:var(--title);color:#1f1e1c}
+.focus{background:transparent;isolation:isolate}
+
+/* compass: black slabs, chrome on hover, green with glow for "for" */
+.cp{border-top:1px solid #3a3936;position:relative}
+.cp::before{content:"";position:absolute;left:0;right:0;top:-1px;height:1px;background:linear-gradient(90deg,transparent,#d9dde2,transparent)}
+.cp button,.cp .c{background:#0c0c0b;border:1px solid #232220;border-radius:2px}
+.cp button b{font-family:var(--bill);text-transform:uppercase;letter-spacing:.12em;font-weight:600;font-size:15px}
+.cp button small{font-family:var(--font)}
+.cp button:hover{background:var(--silver);color:#050505;border-color:#fff}
+.cp button.pos b{color:var(--acc)}
+.cp button.pos:hover{background:var(--acc);color:var(--on-acc);box-shadow:var(--glow)}
+.cp button.pos:hover b{color:var(--on-acc)}
+.cp .c{font-family:var(--title);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:14px;border-color:#2c2b29}
+.cp.armed .c{background:var(--silver);color:#050505;border-color:#fff}
+.cp .off{border:1px dashed #262523;background:transparent}
+.cp .off b{font-family:var(--bill);letter-spacing:.1em;font-size:12px}
+
+/* the verdict lands like a stamped slate */
+.stamp{background:transparent;color:var(--ink);border:3px solid currentColor;border-radius:2px;font:700 17px/1 var(--bill);
+  text-transform:uppercase;letter-spacing:.16em;padding:9px 12px;transform:rotate(-6deg);left:16px;bottom:18px;
+  background:rgb(5 5 5/.75);animation:slam .26s cubic-bezier(.3,1.6,.5,1) both}
+.stamp.pos{background:rgb(5 5 5/.75);color:var(--acc);box-shadow:var(--glow);text-shadow:0 0 10px rgb(46 232 138/.6)}
+@keyframes slam{from{transform:rotate(-6deg) scale(1.8);opacity:0}}
+.last{background:#0c0c0b;border:1px solid #1e1d1b;border-radius:2px}
+.last .tt b{font-family:var(--bill);text-transform:uppercase;letter-spacing:.1em;font-weight:600}
+.ladder i{border-radius:0;background:#1f1e1c}
+.ladder i.on{background:#d9dde2}.ladder i.on.pos{background:var(--acc);box-shadow:0 0 6px rgb(46 232 138/.6)}
+.adj button{background:#161615;border-radius:2px}
+.echo b{font-family:var(--bill);text-transform:uppercase;letter-spacing:.12em;font-weight:600}
+.echo b.neg{color:#d9dde2}
+
+/* scoreboard */
+.hud div{background:transparent;border:1px solid #1c1b19;border-radius:2px;padding:8px 10px}
+.hud b{font:600 26px/1 var(--bill);letter-spacing:.02em}
+.hud .pos b{text-shadow:0 0 14px rgb(46 232 138/.5)}
+
+/* up next is a strip of film: sprocket holes top and bottom */
+.strip{position:relative;gap:10px;padding:16px 12px;margin-left:calc(-1*max(16px,3vw));margin-right:calc(-1*max(16px,3vw));
+  padding-left:max(16px,3vw);background:#0a0a09;border-top:1px solid #1a1a18;border-bottom:1px solid #1a1a18;
+  --holes:repeating-linear-gradient(90deg,transparent 0 8px,#050505 8px 16px,transparent 16px 24px);
+  background-image:var(--holes),var(--holes);background-size:100% 6px,100% 6px;background-position:0 4px,0 calc(100% - 4px);background-repeat:repeat-x}
+.strip button{opacity:.38;filter:grayscale(.6)}
+.strip button.on{opacity:1;filter:none;transform:none}
+.strip button.on .ps{box-shadow:0 0 0 2px #fff}
+.strip button:hover{filter:none}
+
+/* reel sheet, sort, lists */
+.tile .cap b{font-family:var(--bill);text-transform:uppercase;letter-spacing:.08em;font-weight:500;font-size:14px}
+.tile .ps{box-shadow:0 0 0 1px #1f1e1c}
+.tile:hover .ps{box-shadow:0 0 0 1px #fff,0 0 40px -10px rgb(255 255 255/.25)}
+.tile .vb{background:#050505;border:1px solid #d9dde2;font-family:var(--bill);text-transform:uppercase;letter-spacing:.1em;border-radius:1px}
+.tile .vb.pos{background:#050505;color:var(--acc);border-color:var(--acc);box-shadow:var(--glow)}
+.col h3{font:900 18px/1.1 var(--title);text-transform:uppercase;letter-spacing:.06em;border-top:1px solid #d9dde2}
+.col.pos h3{border-top-color:var(--acc);color:var(--acc)}
+.it b{font-family:var(--bill);text-transform:uppercase;letter-spacing:.08em;font-weight:500}
+.it.sel{background:var(--silver);color:#050505}
+.li .tt b{font:700 17px var(--title);text-transform:uppercase;letter-spacing:.04em}
+.pill,.mini button{background:transparent;border:1px solid var(--line);font-family:var(--bill);text-transform:uppercase;letter-spacing:.12em;border-radius:2px}
+.pill:hover{background:var(--silver);color:#050505}
+.empty b{font:900 26px var(--title);text-transform:uppercase;letter-spacing:.04em}
+.rc .top b{font:700 15px var(--title);text-transform:uppercase;letter-spacing:.08em}
+.st i{border-radius:0}.st i::after{background:#d9dde2}.st.now i::after{background:var(--acc);box-shadow:var(--glow)}
+.pop{background:#0b0b0a;border-color:#262523;border-radius:4px}
+.opt{border-radius:2px}
+.help h2{font:900 22px var(--title);text-transform:uppercase;letter-spacing:.06em}
+.toast{background:var(--silver);color:#050505;border-radius:2px;font-family:var(--bill);text-transform:uppercase;letter-spacing:.1em;font-size:13px}
+.toast button{color:#006b37}
+
+/* ---- opening ident: letterbox, beam, chrome wordmark. Once per session; any key skips. ---- */
+#ident{position:fixed;inset:0;z-index:100;background:#000;display:grid;place-items:center;overflow:hidden;cursor:pointer}
+#ident .beam{position:absolute;inset:-20%;background:conic-gradient(from 180deg at 50% 120%,transparent 0deg,rgb(255 255 255/.0) 160deg,rgb(255 255 255/.16) 178deg,rgb(255 255 255/.0) 196deg,transparent 360deg);
+  animation:sweep 1.5s var(--ease) both}
+#ident .word{position:relative;text-align:center}
+#ident .word b{display:block;font:900 clamp(40px,9vw,120px)/1 var(--title);letter-spacing:.18em;padding-left:.18em;
+  background:linear-gradient(100deg,transparent 30%,rgb(255 255 255/.95) 48%,transparent 56%) no-repeat,var(--chrome);
+  background-size:250% 100%,100% 100%;background-position:150% 0,0 0;-webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:arrive 1.1s .2s var(--ease) both,glint 1s .6s ease-in-out both}
+#ident .word span{display:block;margin-top:18px;font:500 13px var(--bill);letter-spacing:.5em;text-transform:uppercase;color:#9b978e;animation:fadein .6s .7s both}
+#ident .bar{position:absolute;left:0;right:0;height:50%;background:#000;z-index:2;animation:open .6s .05s var(--ease) forwards}
+#ident .bar.t{top:0;transform-origin:top}#ident .bar.b{bottom:0}
+#ident.gone{animation:fadeout .35s 1.7s forwards}
+@keyframes sweep{from{transform:rotate(-38deg);opacity:0}40%{opacity:1}to{transform:rotate(22deg);opacity:.4}}
+@keyframes arrive{from{letter-spacing:.6em;opacity:0;filter:blur(6px)}to{letter-spacing:.18em;opacity:1;filter:none}}
+@keyframes glint{to{background-position:-60% 0,0 0}}
+@keyframes fadein{from{opacity:0;transform:translateY(6px)}}
+@keyframes open{to{height:12%}}
+@keyframes fadeout{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#ident{display:none}}
+@media (max-width:980px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){
+  .focus{grid-template-columns:110px minmax(0,1fr);gap:16px}
+  .focus .syn,.focus .why,.focus .links{display:none}
+  .focus .cpwrap{grid-column:1/-1}
+  .ghostbtn .lbl,.pick small{display:none}
+  .sheet{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:20px 12px}
+  .hud{grid-template-columns:repeat(4,minmax(0,1fr))}.hud .rate{display:none}
+  .help .g2{grid-template-columns:minmax(0,1fr)}
 }
+@media (max-width:480px){.hrow{gap:6px}.mark span{display:none}.recut .lbl{display:none}.cols{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,300..700,0..100,0..1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-
-<div class="wrap">
-
-  <div class="masthead">
-    <div>
-      <div class="eyebrow" id="eyebrow">Screening Notes</div>
-      <h1>Dailies</h1>
-      <div class="sub">Candidates pulled from your letterboxd taste graph. Seen it? Star how much you
-        enjoyed it. Not yet? Say how much you want to &mdash; or mark it never.</div>
-    </div>
-    <div class="stats">
-      <div class="stat"><div class="n mono" id="stat-pool">&ndash;</div><div class="l">films</div></div>
-      <div class="stat"><div class="n mono" id="stat-scored">&ndash;</div><div class="l">scored</div></div>
-      <div class="stat"><div class="n mono" id="stat-seeds">&ndash;</div><div class="l">seeds</div></div>
-    </div>
+</head>
+<body>
+<div id="ident" hidden><div class="beam"></div><div class="word"><b>CINESCOPE</b><span id="ident-sub">Now showing</span></div><div class="bar t"></div><div class="bar b"></div></div>
+<header id="hdr">
+  <div class="hrow">
+    <div class="mark"><i></i><span>cinescope</span></div>
+    <button class="pick" id="b-pool"></button>
+    <button class="pick" id="b-genre"></button>
+    <span class="sp"></span>
+    <button class="ghostbtn" id="b-cmd" title="Jump to (⌘K)"><span class="lbl">Jump to</span><span class="kbd">⌘K</span></button>
+    <button class="ghostbtn" id="b-help" title="Keys (?)"><span class="kbd">?</span></button>
+    <button class="recut" id="b-recut" hidden></button>
+    <button class="avatar" id="b-prof" aria-label="Switch profile"></button>
   </div>
+  <div class="rc" id="rc"><div><div class="in" id="rc-in"></div></div></div>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="chips" id="chips"></div>
+</header>
 
-  <nav class="pools" id="pools"></nav>
+<main id="main"></main>
 
-  <details class="method">
-    <summary>How this reel is cut</summary>
-    <div class="method-body">
-      Each pool is scored on its own: four signal channels score every candidate against
-      that pool's seed films, each normalized independently, then blended by weights your
-      grading moves. An optional popularity lean (set per profile) can then tilt toward
-      lesser-known or better-known films. The mix reel interleaves every pool.
-      <div class="chan-legend">
-        <div class="ch"><span class="sw" style="background:var(--accent)"></span>
-          <b>graph</b>&nbsp;&mdash; how many seeds converge on it, letterboxd similarity edges</div>
-        <div class="ch"><span class="sw" style="background:var(--teal)"></span>
-          <b>theme</b>&nbsp;&mdash; cosine match on letterboxd's mini-theme taxonomy</div>
-        <div class="ch"><span class="sw" style="background:#9b7fd4"></span>
-          <b>people</b>&nbsp;&mdash; director / writer / cast overlap with your over-represented people</div>
-        <div class="ch"><span class="sw" style="background:var(--text-faint)"></span>
-          <b>quality</b>&nbsp;&mdash; letterboxd rating, shrunk toward the mean by rating count</div>
-      </div>
-      <div style="margin-top:8px" id="scale-help"></div>
-      <div style="margin-top:8px"><b>Never</b> is stronger than a 1: offensive or just plain bad,
-        don't show me things like this. Films letterboxd lists as similar to it, its flavour of
-        theme, and the people in it all get pushed down in the next reel &mdash; in every pool.</div>
-      <div style="margin-top:8px">Cards graded before this split show their old star as a dashed
-        hint and count as unreviewed until you answer &ldquo;seen it?&rdquo;. Change your mind any time.</div>
-      <div style="margin-top:8px">Note: letterboxd files a few limited series under /film/ &mdash;
-        pass on those if TV isn't what you're after.</div>
-    </div>
-  </details>
-
-  <div class="tally">
-    <div class="t-item">seen &amp; rated <b id="t-rated">0</b></div>
-    <button class="t-item t-link" id="btn-watchlist">watchlist <b id="t-watch">0</b></button>
-    <div class="t-item">never <b id="t-never">0</b></div>
-    <div class="t-item">to re-triage <b id="t-legacy">0</b></div>
-    <div class="t-item">reviewed <b id="t-graded">0</b> / <span id="t-total" class="mono">0</span></div>
-    <div class="spacer"></div>
-    <button class="btn review" id="btn-review-session">&#9654; Run Review Session</button>
-    <button class="btn reweigh" id="btn-reweigh">&#8635; Re-weigh &amp; Generate New Pool</button>
-    <label><input type="checkbox" id="hide-reviewed"> hide reviewed</label>
-  </div>
-
-  <div class="people" id="people"></div>
-
-  <div class="reel" id="reel"></div>
-
-  <div class="modal-overlay" id="session-overlay"><div class="modal-card session-card" id="session-card"></div></div>
-  <div class="modal-overlay" id="watchlist-overlay"><div class="modal-card watchlist-card" id="watchlist-card"></div></div>
-  <div class="modal-overlay" id="reweigh-overlay"><div class="modal-card reweigh-card" id="reweigh-card"></div></div>
-
-  <footer>
-    Calls save to this page's own store &mdash; they sync back across sessions and
-    are what the next reel is cut from. Tapping a lit call again clears it.
-  </footer>
-</div>
+<div class="scrim" id="scrim"></div>
+<div class="pop" id="pop"></div>
+<div class="pop pal" id="pal"><input id="pal-q" placeholder="Pool, genre, profile, film…" autocomplete="off"><div class="list" id="pal-l"></div></div>
+<div class="pop help" id="help"></div>
+<div class="toast" id="toast"></div>
 
 <script>
+{
 const DATA = __DATA_JSON__;
-// slug -> {grade, status, rating, interest, never}. `grade` is the pre-split
-// star; `status` is 'seen' | 'unseen' | null.
-let grades = {};
-
-function $(s, el=document){ return el.querySelector(s); }
-function el(tag, cls, html){ const e=document.createElement(tag); if(cls) e.className=cls; if(html!=null) e.innerHTML=html; return e; }
-
-const SC = DATA.scale;
-const API = '/api/p/' + encodeURIComponent(DATA.profile);
-const HIT = SC.hit_min, DISLIKE = SC.dislike_max;
+const SC = DATA.scale, HIT = SC.hit_min, MISS = SC.miss_max, DIS = SC.dislike_max;
+const LOCAL = DATA.mode === 'local';
 const IS_MIX = DATA.pool === 'mix';
-function seedTier(r){ return SC.seed_tiers[String(r)] || 0; }
+const API = '/api/p/' + encodeURIComponent(DATA.profile);
+const FILMS = DATA.films;
+const BY = Object.fromEntries(FILMS.map(f => [f.slug, f]));
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rt = m => m ? (m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}m`) : '';
 
-function renderStats(){
-  $('#stat-pool').textContent = DATA.stats.films;
-  $('#stat-scored').textContent = DATA.stats.scored;
-  $('#stat-seeds').textContent = DATA.stats.seeds;
-  $('#t-total').textContent = DATA.films.length;
-  $('#eyebrow').textContent = `${DATA.profile} \u00b7 ${IS_MIX ? 'mix of all pools' : DATA.pool}`
-    + (DATA.iteration ? ` \u00b7 reel ${DATA.iteration}` : '');
-  document.title = `Dailies \u2014 ${DATA.profile} / ${DATA.pool}`;
-  const tiers = Object.keys(SC.seed_tiers).sort().reverse();
-  $('#scale-help').innerHTML =
-    `<b>Seen it &mdash; stars are enjoyment.</b> ${SC.description} ` +
-    (tiers.length ? `${tiers.join(' and ')}&#9733; promote the film into this pool's seeds. ` : '') +
-    `${HIT}&#9733;+ counts as a hit and widens the search around it; ${DISLIKE}&#9733; and below push away.` +
-    `<div style="margin-top:8px"><b>Not seen &mdash; dots are how much you want to watch it.</b> ` +
-    `${HIT}+ is a hit and lands on your watchlist; ${SC.miss_max} is a mild no. Want-to-see never ` +
-    `makes a seed &mdash; that wants a real watch.</div>`;
-}
+// ---- the grammar -----------------------------------------------------------
+// key 1:  <- haven't seen   -> seen it
+// key 2:  <- against   -> for   ^ strongly for   v strongly against
+// after:  ^ v nudge the last verdict one rung (the next film is waiting on
+//         <- or ->, so up/down are free). Landing rungs come from the
+//         profile's scale, so "for" always lands on a hit.
+const tip = t => { const [a, b] = String(t || '').split(' -- '); return [a.charAt(0).toUpperCase() + a.slice(1), b || '']; };
+const LADDER = {
+  unseen: [['nv', ['Never', "don't show me things like this"]], ...[1,2,3,4,5].map(i => [i, tip(SC.interest_tips[i])])],
+  seen:   [1,2,3,4,5].map(i => [i, tip(SC.rating_tips[i])]),
+};
+const UP = Math.min(5, HIT + 1);
+const LAND = {
+  unseen: {ArrowLeft: MISS, ArrowRight: HIT, ArrowUp: UP, ArrowDown: 'nv'},
+  seen:   {ArrowLeft: DIS,  ArrowRight: HIT, ArrowUp: UP, ArrowDown: 1},
+};
+const BUCKETS = [
+  {k:'liked', t:'Liked', side:'seen', keys:'→ →', pos:1, land:HIT, test:g => g.status==='seen' && g.rating >= HIT},
+  {k:'want', t:'Want to see', side:'unseen', keys:'← →', pos:1, land:HIT, test:g => g.status==='unseen' && g.interest >= HIT},
+  {k:'disliked', t:"Didn't like", side:'seen', keys:'→ ←', pos:0, land:DIS, test:g => g.status==='seen' && g.rating && g.rating < HIT},
+  {k:'pass', t:'Not for me', side:'unseen', keys:'← ←', pos:0, land:MISS, test:g => g.status==='unseen' && (g.never || (g.interest && g.interest < HIT))},
+];
+const label = (side, lv) => { const r = LADDER[side].find(x => x[0] === lv); return r ? r[1][0] : ''; };
+const isPos = (side, lv) => lv !== 'nv' && lv >= HIT;
+const levelOf = g => g.status === 'seen' ? g.rating : (g.never ? 'nv' : g.interest);
+const gradeFor = (side, lv) => side === 'seen' ? {status:'seen', rating:lv, interest:null, never:false}
+  : lv === 'nv' ? {status:'unseen', never:true, interest:null, rating:null}
+  : {status:'unseen', interest:lv, never:false, rating:null};
 
-function renderPools(){
-  const nav = $('#pools'); nav.innerHTML = '';
-  if(DATA.mode !== 'local') return;
-  const base = '/p/' + encodeURIComponent(DATA.profile) + '/';
-  if(DATA.pools.length > 1){
-    const a = el('a', IS_MIX ? 'on' : '', 'mix'); a.href = base; a.title = 'every pool, interleaved';
-    nav.appendChild(a);
-  }
-  for(const p of DATA.pools){
-    const a = el('a', p.name === DATA.pool ? 'on' : '', p.name);
-    a.href = base + encodeURIComponent(p.name) + '/';
-    if(p.description) a.title = p.description;
-    nav.appendChild(a);
-  }
-  nav.appendChild(el('span','sep'));
-  fetch('/api/profiles').then(r => r.json()).then(list => {
-    if(!list || list.length < 2) return;
-    const sel = el('select');
-    for(const p of list){
-      const o = el('option', '', p.name); o.value = p.name;
-      if(p.name === DATA.profile) o.selected = true;
-      sel.appendChild(o);
-    }
-    sel.onchange = () => { location.href = '/p/' + encodeURIComponent(sel.value) + '/'; };
-    nav.appendChild(sel);
-  }).catch(() => {});
-}
-
-function renderPeople(){
-  const wrap = $('#people'); wrap.innerHTML = '';
-  for(const p of DATA.people){
-    wrap.appendChild(el('div','chip', `<b>${p.name}</b> &middot; ${p.score.toFixed(2)}`));
-  }
-}
-
-function bar(label, val, cls){
-  const pct = Math.max(0, Math.min(100, val*100));
-  return `<div class="seg"><span class="lab">${label}</span><span class="bar ${cls}"><i style="width:${pct}%"></i></span></div>`;
-}
-
-function why(f){
-  const bits = [];
-  if(f.viaSeeds && f.viaSeeds.length){
-    bits.push(`converges from <b>${f.viaSeeds.length}</b> seeds (${f.viaSeeds.map(s=>s[0]).join(', ')})`);
-  }
-  if(f.shared && f.shared.length) bits.push(`shares ${f.shared.slice(0,2).join('; ').toLowerCase()}`);
-  if(f.viaPeople && f.viaPeople.length) bits.push(`people: ${f.viaPeople.slice(0,2).join(', ')}`);
-  return bits.join(' &middot; ') || 'theme-vector match only';
-}
-
+// slug -> {status, rating, interest, never, grade, ts}; `grade` is a pre-split star.
+let grades = {};
 function normalize(v){
   return {grade: v.grade ?? null, status: v.status ?? null, rating: v.rating ?? null,
-          interest: v.interest ?? null, never: !!v.never};
+          interest: v.interest ?? null, never: !!v.never, ts: v.ts ?? null};
 }
-function cardState(slug){ return grades[slug] || normalize({}); }
-function isReviewed(st){
-  if(st.status === 'seen') return !!st.rating;
-  if(st.status === 'unseen') return !!(st.interest || st.never);
-  return false;
+const st = slug => grades[slug] || normalize({});
+const done = g => (g.status === 'seen' && !!g.rating) || (g.status === 'unseen' && !!(g.interest || g.never));
+const bucketOf = g => BUCKETS.find(b => b.test(g));
+
+const S = {
+  tab: 'grade', genres: new Set(), order: FILMS.map(f => f.slug),
+  pending: null, pendingFor: null, last: null, echo: '', moved: new Set(), sel: null, wl: null,
+  recut: null, history: [], times: [], lastWrite: 0, inflight: 0, profiles: null,
+};
+const inGenre = f => !S.genres.size || f.genres.some(g => S.genres.has(g));
+const queue = () => S.order.map(s => BY[s]).filter(f => inGenre(f) && !done(st(f.slug)));
+const graded = () => FILMS.filter(f => done(st(f.slug)));
+const watch = () => FILMS.filter(f => { const g = st(f.slug); return g.status === 'unseen' && g.interest >= HIT; })
+  .sort((a, b) => (st(b.slug).interest - st(a.slug).interest) || ((b.score || 0) - (a.score || 0)));
+const since = () => Object.values(grades).filter(g => g.ts && g.ts > DATA.built_at).length;
+
+// ---- small renderers --------------------------------------------------------
+function poster(f, extra){
+  const img = f.poster ? `<img src="${esc(f.poster)}" alt="" decoding="async" ${extra || 'loading="lazy"'} onload="this.classList.add('ok')" onerror="this.remove()">` : '';
+  return `<div class="ps" data-i="${esc(f.title.charAt(0))}">${img}</div>`;
+}
+function metaLine(f){
+  const bits = [`<b>${esc(f.year)}</b>`];
+  if(f.dirs.length) bits.push(esc(f.dirs.join(', ')));
+  if(f.runtime) bits.push(rt(f.runtime));
+  if(f.genres.length) bits.push(esc(f.genres.join(', ')));
+  if(f.rating) bits.push(`★${esc(f.rating)}`);
+  return bits.join(' · ');
+}
+function whyBlock(f){
+  if(f.score == null) return `<p class="why">A seed now, promoted from an earlier reel.</p>`;
+  const lines = [];
+  if(f.viaSeeds && f.viaSeeds.length) lines.push(`Reached from <b>${esc(f.viaSeeds.map(s => s[0]).join(', '))}</b>`);
+  if(f.viaPeople && f.viaPeople.length) lines.push(`People: ${esc(f.viaPeople.slice(0,3).join(', '))}`);
+  if(f.shared && f.shared.length) lines.push(`Shares ${esc(f.shared.slice(0,2).join('; ').replace(/-/g,' '))}`);
+  const ch = [['Graph', f.g], ['Theme', f.t], ['People', f.p], ['Quality', f.q]].map(([l, v]) => {
+    const pct = Math.round(Math.max(0, Math.min(1, (v || 0) / 1.25)) * 100);
+    return `<div class="chan"><span>${l}</span><i style="--w:${pct}%"></i><span>${pct}</span></div>`;
+  }).join('');
+  return `<details class="why"><summary>Why this film</summary><div class="body">
+    <div>Match <b>${f.score.toFixed(1)}</b>. ${lines.join('. ') || 'Theme match only'}.</div>${ch}</div></details>`;
+}
+function links(f){
+  const a = [`<a href="https://letterboxd.com/film/${encodeURIComponent(f.slug)}/" target="_blank" rel="noopener">letterboxd</a>`];
+  if(f.imdb) a.push(`<a href="https://www.imdb.com/title/${encodeURIComponent(f.imdb)}/" target="_blank" rel="noopener">imdb</a>`);
+  return `<div class="links">${a.join('')}</div>`;
+}
+function compass(){
+  const P = S.pending;
+  const k = (cls, key, t, sub, pos) => `<button class="${cls}${pos ? ' pos' : ''}" data-k="${key}"><b>${esc(t)}</b><small>${esc(sub)}</small></button>`;
+  if(!P) return `<div class="cp" id="cp">
+    ${k('u off', '', '↑ then: strongly for', '')}
+    ${k('l', 'ArrowLeft', "Haven't seen", '←')}
+    <div class="c">Seen it?<small>then for or against</small></div>
+    ${k('r', 'ArrowRight', 'Seen it', '→')}
+    ${k('d off', '', '↓ then: strongly against', '')}</div>`;
+  const side = P === 'L' ? 'unseen' : 'seen', L = LAND[side];
+  return `<div class="cp armed" id="cp">
+    ${k('u', 'ArrowUp', label(side, L.ArrowUp), '↑', 1)}
+    ${k('l', 'ArrowLeft', label(side, L.ArrowLeft), '←', 0)}
+    <div class="c">${P === 'L' ? "Haven't seen" : 'Seen it'}<small>Esc to cancel</small></div>
+    ${k('r', 'ArrowRight', label(side, L.ArrowRight), '→', 1)}
+    ${k('d', 'ArrowDown', label(side, L.ArrowDown), '↓', 0)}</div>`;
+}
+function lastChip(){
+  const L = S.last;
+  if(!L || !BY[L.slug]) return `<p class="echo" id="last" style="margin-top:12px">Your last verdict shows here. ↑ ↓ nudge it a rung without lifting your fingers.</p>`;
+  const f = BY[L.slug], g = st(L.slug), lv = levelOf(g), side = L.side, rungs = LADDER[side];
+  const idx = rungs.findIndex(r => r[0] === lv), pos = isPos(side, lv);
+  const lad = rungs.map((r, i) => {
+    const on = lv === 'nv' ? i === 0 : (r[0] !== 'nv' && i <= idx);
+    return `<i class="${r[0] === 'nv' ? 'nv ' : ''}${on ? 'on' : ''}${i === idx ? ' cur' : ''}${pos ? ' pos' : ''}" title="${esc(r[1][0])}"></i>`;
+  }).join('');
+  return `<div class="last" id="last">${poster(f)}
+    <span class="tt"><b>${esc(f.title)}</b><span>${side === 'seen' ? 'Seen' : 'Not seen'} · <em class="${pos ? 'pos' : ''}">${esc(label(side, lv))}</em></span></span>
+    <span class="ladder">${lad}<span class="adj"><button data-k="nudge-down" aria-label="Lower">↓</button><button data-k="nudge-up" aria-label="Raise">↑</button></span></span></div>`;
+}
+function hud(){
+  const c = Object.fromEntries(BUCKETS.map(b => [b.k, 0]));
+  for(const f of FILMS){ const g = st(f.slug); if(done(g)){ const b = bucketOf(g); if(b) c[b.k]++; } }
+  const t = S.times, mins = t.length > 1 ? (t[t.length-1] - t[0]) / 60000 : 0;
+  const rate = mins > 0.2 ? Math.round((t.length - 1) / mins) : null;
+  return `<div class="hud" id="hud">${BUCKETS.map(b => `<div class="${b.pos ? 'pos' : ''}"><b>${c[b.k]}</b><small>${b.t}</small></div>`).join('')}
+    <div class="rate"><b>${rate ?? '–'}</b><small>per minute</small></div></div>`;
 }
 
-function runtimeStr(mins){
-  if(!mins) return null;
-  const h = Math.floor(mins/60), m = mins%60;
-  return h ? `${h}h ${m}m` : `${m}m`;
-}
-
-// What each number means is the profile's scale preset (common.SCALES).
-const RATING_TIPS = SC.rating_tips, INTEREST_TIPS = SC.interest_tips;
-
-function verdictLabel(st){
-  if(st.status === 'seen'){
-    const r = st.rating;
-    const tier = seedTier(r);
-    if(tier >= 1) return {cls:'heavy', stamp:'loved — heavy seed', note:RATING_TIPS[r]};
-    if(tier) return {cls:'light', stamp:'liked — light seed', note:RATING_TIPS[r]};
-    if(r && r >= HIT) return {cls:'', stamp:'seen — good', note:RATING_TIPS[r]};
-    if(r && r <= DISLIKE) return {cls:'minus', stamp:'seen — miss', note:RATING_TIPS[r]};
-    if(r) return {cls:'', stamp:'seen — fine', note:RATING_TIPS[r]};
-    return {cls:'', stamp:null, note:'how much did you enjoy it?'};
-  }
-  if(st.status === 'unseen'){
-    if(st.never) return {cls:'minus', stamp:'never', note:'don\'t show me things like this'};
-    const i = st.interest;
-    if(i && i >= HIT) return {cls:'want', stamp:'watchlist', note:INTEREST_TIPS[i]};
-    if(i) return {cls:'cold', stamp:'low interest', note:INTEREST_TIPS[i]};
-    return {cls:'', stamp:null, note:'how inclined are you to watch it?'};
-  }
-  if(st.grade) return {cls:'', stamp:'earlier ' + '\u2605'.repeat(st.grade), stampCls:'hint', note:''};
-  return {cls:'', stamp:null, note:''};
-}
-
-function renderCard(f, idx){
-  const st = cardState(f.slug);
-  const card = el('div','card');
-  card.dataset.slug = f.slug;
-  const gl = verdictLabel(st);
-  if(gl.cls) card.classList.add(gl.cls);
-  card.appendChild(el('div','sprockets'));
-
-  if(gl.stamp) card.appendChild(el('div','stamp '+(gl.stampCls||gl.cls||'maybe'), gl.stamp));
-
-  const poster = el('div','poster');
-  if(f.poster){
-    const img = el('img','',''); img.src = f.poster; img.alt = f.title; img.loading = 'lazy';
-    poster.appendChild(img);
+// ---- header -----------------------------------------------------------------
+const chev = `<svg viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+function renderHeader(){
+  const switchable = LOCAL && (DATA.pools.length > 1);
+  const bp = $('#b-pool');
+  bp.innerHTML = `${IS_MIX ? 'Mix' : esc(DATA.pool)} <small>${queue().length} to grade</small>${switchable ? chev : ''}`;
+  bp.classList.toggle('static', !switchable);
+  $('#b-genre').innerHTML = `${S.genres.size ? (S.genres.size === 1 ? esc([...S.genres][0]) : S.genres.size + ' genres') : 'All genres'}${chev}`;
+  $('#b-prof').textContent = DATA.profile.charAt(0).toUpperCase();
+  $('#b-prof').title = DATA.profile;
+  const rc = $('#b-recut');
+  rc.hidden = !LOCAL;
+  if(S.recut && S.recut.running){
+    const p = Math.min(1, (S.recut.seg + .5) / 6);
+    rc.innerHTML = `<svg class="ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><circle cx="8" cy="8" r="6" fill="none" stroke="var(--acc)" stroke-width="2" stroke-dasharray="${(p*37.7).toFixed(1)} 40" transform="rotate(-90 8 8)"/></svg><span class="lbl">${SEGS[S.recut.seg]}</span>`;
   } else {
-    poster.appendChild(el('div','ph', f.title.charAt(0)));
+    rc.innerHTML = `<span class="lbl">Recut</span><span class="ct">${since()}</span>`;
   }
-  card.appendChild(poster);
+  rc.title = `${since()} new verdicts since this reel was cut. Recut retunes the weights, promotes seeds, re-crawls and rebuilds.`;
+  const tabs = [['grade', 'Grade', queue().length], ['sort', 'Sort', graded().length], ['watch', 'Watchlist', watch().length], ['reel', 'Reel', FILMS.filter(f => inGenre(f) && !f.triage).length]];
+  $('#tabs').innerHTML = tabs.map(([k, l, c]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}<span>${c}</span></button>`).join('') + `<span class="bar" id="tabbar"></span>`;
+  requestAnimationFrame(placeBar);
+  $('#chips').innerHTML = [...S.genres].map(g => `<button class="chip" data-a="ungenre" data-g="${esc(g)}">${esc(g)}</button>`).join('');
+  $('#chips').style.display = S.genres.size ? '' : 'none';
+  document.title = `${IS_MIX ? 'Mix' : DATA.pool} · cinescope`;
+}
+function placeBar(){ const on = document.querySelector('#tabs button.on'), b = $('#tabbar'); if(on && b){ b.style.left = on.offsetLeft + 'px'; b.style.width = on.offsetWidth + 'px'; } }
 
-  const body = el('div','card-body');
-
-  const top = el('div','card-top');
-  const head = el('div','card-head');
-  head.innerHTML = `<span class="rank mono">${String(idx+1).padStart(2,'0')}</span>
-    <span class="title">${f.title}</span><span class="year">${f.year}</span>`
-    + (IS_MIX ? `<span class="pool-tag">${f.pool}</span>` : '');
-  top.appendChild(head);
-  top.appendChild(el('div','score', f.score==null ? 'seed' : f.score.toFixed(1)));
-  body.appendChild(top);
-
-  const rt = runtimeStr(f.runtime);
-  body.appendChild(el('div','meta',
-    `dir. ${f.dirs.join(', ')||'&mdash;'} &middot; starring ${(f.cast||[]).slice(0,4).join(', ')||'&mdash;'}<br>`+
-    `${f.genres.join(', ')||'&mdash;'}${rt?` &middot; ${rt}`:''} &middot; `+
-    `${f.rating??'&ndash;'}&#9733; from ${(f.count||0).toLocaleString()} ratings`));
-
-  if(f.synopsis) body.appendChild(el('div','synopsis', f.synopsis));
-
-  if(f.score == null) body.appendChild(el('div','why', 'a seed now &mdash; promoted from an earlier reel'));
-  else {
-    body.appendChild(el('div','why', why(f)));
-    body.appendChild(el('div','meter',
-      bar('G',f.g,'g')+bar('T',f.t,'t')+bar('P',f.p,'p')+bar('Q',f.q,'q')));
-  }
-
-  const actions = el('div','actions');
-
-  const q = el('div','seen-q');
-  q.appendChild(el('span','q','Seen it?'));
-  for(const [val, lab, cls] of [['seen','Yes','yes'], ['unseen','No','no']]){
-    const b = el('button','seg '+cls, lab);
-    if(st.status === val) b.classList.add('on');
-    b.onclick = () => setStatus(f, val);
-    q.appendChild(b);
-  }
-  actions.appendChild(q);
-
-  if(st.status === 'seen'){
-    const stars = el('div','stars');
-    for(let i=1;i<=5;i++){
-      const b = el('button','','&#9733;');
-      b.title = RATING_TIPS[i];
-      if(st.rating && i<=st.rating){
-        b.classList.add('lit');
-        if(st.rating<=DISLIKE) b.classList.add('bad');
-        else if(seedTier(st.rating) && seedTier(st.rating) < 1) b.classList.add('weak');
-      }
-      b.onclick = () => setRating(f, i);
-      stars.appendChild(b);
-    }
-    actions.appendChild(stars);
-  } else if(st.status === 'unseen'){
-    const pips = el('div','stars pips');
-    pips.appendChild(el('span','scale-lab','want to see'));
-    for(let i=1;i<=5;i++){
-      const b = el('button','','&#9679;');
-      b.title = INTEREST_TIPS[i];
-      if(st.interest && i<=st.interest){
-        b.classList.add('lit');
-        if(st.interest<HIT) b.classList.add('bad');
-      }
-      b.onclick = () => setInterest(f, i);
-      pips.appendChild(b);
-    }
-    actions.appendChild(pips);
-    const nv = el('button','btn never','never');
-    nv.title = "offensive or just plain bad — don't show me things like this";
-    if(st.never) nv.classList.add('on');
-    nv.onclick = () => toggleNever(f);
-    actions.appendChild(nv);
-  }
-  const note = gl.note || (st.grade && !st.status ? 'earlier call, before seen/unseen split' : '');
-  if(note) actions.appendChild(el('span','hint', note));
-
-  body.appendChild(actions);
-  card.appendChild(body);
-  return card;
+// ---- views ------------------------------------------------------------------
+function renderMain(anim = true){
+  const m = $('#main');
+  m.innerHTML = S.tab === 'sort' ? viewSort() : S.tab === 'watch' ? viewWatch() : S.tab === 'reel' ? viewReel() : viewGrade();
+  m.className = anim ? 'enter' : '';
+  if(S.tab === 'grade') preload();
+}
+function preload(){ queue().slice(1, 4).forEach(f => { if(f.poster){ const i = new Image(); i.decoding = 'async'; i.src = f.poster; } }); }
+function armFor(f){
+  // A film marked seen/unseen but never scored comes up half-answered.
+  if(S.pendingFor === f.slug) return;
+  S.pendingFor = f.slug;
+  const g = st(f.slug);
+  S.pending = g.status === 'seen' ? 'R' : g.status === 'unseen' ? 'L' : null;
+}
+function focusCard(f, q){
+  armFor(f);
+  const g = st(f.slug), notes = [];
+  if(IS_MIX) notes.push(`<span class="tag">${esc(f.pool)}</span>`);
+  if(f.triage) notes.push('from an earlier reel');
+  if(g.grade && !g.status) notes.push(`earlier ${'★'.repeat(g.grade)}, before seen / unseen`);
+  return `<section class="focus" id="focus">
+    <div style="position:relative">${poster(f, 'fetchpriority="high"')}<div id="stampslot"></div></div>
+    <div class="side">
+      <div>
+        <p class="kick"><b>${q.length} to grade</b>${f.score != null ? `<span>match ${f.score.toFixed(1)}</span>` : ''}${notes.map(n => `<span>${n}</span>`).join('')}</p>
+        <h1 class="t">${esc(f.title)}</h1>
+        <p class="meta">${metaLine(f)}</p>
+        ${f.synopsis ? `<p class="syn">${esc(f.synopsis)}</p>` : ''}
+        ${whyBlock(f)}
+      </div>
+      <div class="cpwrap"><div id="cpslot">${compass()}</div><div id="lastslot">${lastChip()}</div><p class="echo" id="echo">${S.echo}</p>${links(f)}</div>
+    </div></section>`;
+}
+function stripHtml(q){
+  return q.slice(0, 16).map((x, i) => `<button class="${i === 0 ? 'on' : ''} ${S.moved.has(x.slug) ? 'up' : ''}" data-a="jump" data-s="${esc(x.slug)}" title="${esc(x.title)}">${poster(x)}</button>`).join('');
+}
+function viewGrade(){
+  const q = queue();
+  if(!FILMS.length) return `<div class="empty"><b>No films in this reel.</b>Run the pipeline for this pool first.</div>`;
+  if(!q.length) return `<div class="empty"><b>Reel graded.</b>Every film${S.genres.size ? ' in these genres' : ''} has a verdict. Sort the groups if you like, then recut for a fresh reel.
+    <div class="row"><button class="pill" data-tab="sort">Sort verdicts</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}</div></div>`;
+  return `${hud()}<div class="stage" id="stage">${focusCard(q[0], q)}</div><div class="strip" id="strip" aria-label="Up next">${stripHtml(q)}</div>`;
+}
+function verdictTag(f){
+  const g = st(f.slug);
+  if(!done(g)) return '';
+  const side = g.status, lv = levelOf(g);
+  return `<span class="vb ${isPos(side, lv) ? 'pos' : ''}">${esc(label(side, lv))}</span>`;
+}
+function viewReel(){
+  // The reel itself; graded films trailing from earlier reels live in Sort.
+  const q = S.order.map(s => BY[s]).filter(f => inGenre(f) && !f.triage);
+  return `<div class="sheet">${q.map((f, i) => {
+    const g = st(f.slug), dim = done(g) && !isPos(g.status, levelOf(g));
+    return `<button class="tile ${dim ? 'dim' : ''}" data-a="tile" data-s="${esc(f.slug)}" style="animation-delay:${Math.min(i, 16) * 16}ms">
+      <div style="position:relative">${poster(f)}${verdictTag(f)}</div>
+      <span class="cap"><b>${esc(f.title)}</b><span>${esc(f.year)}</span></span></button>`;
+  }).join('')}</div>`;
+}
+function viewSort(){
+  const gr = graded();
+  if(!gr.length) return `<div class="empty"><b>Nothing to sort yet.</b>Grade a few films with the arrow keys and they fall into four groups here.</div>`;
+  const tiers = Object.keys(SC.seed_tiers).map(Number);
+  const cols = BUCKETS.map(b => {
+    const items = gr.filter(f => b.test(st(f.slug)));
+    const rungs = [...LADDER[b.side]].reverse().filter(([lv]) => items.length && b.test(gradeFor(b.side, lv)));
+    const body = rungs.map(([lv, [lab]]) => {
+      const its = items.filter(f => levelOf(st(f.slug)) === lv);
+      const seedRung = b.k === 'liked' && tiers.includes(lv);
+      if(!its.length && !seedRung) return '';
+      return `<div class="lv"><b>${esc(lab)}</b><span>${seedRung ? 'seed' : ''}</span></div>` + (its.length
+        ? its.map(f => `<button class="it ${S.sel === f.slug ? 'sel' : ''} ${S.moved.has(f.slug) ? 'moved' : ''}" data-a="sel" data-s="${esc(f.slug)}">${poster(f)}<b>${esc(f.title)}</b></button>`).join('')
+        : `<div class="nothing">Nothing yet. ↑ a liked film to seed it.</div>`);
+    }).join('');
+    return `<div class="col ${b.pos ? 'pos' : ''}"><h3>${b.t}<small>${items.length}</small></h3><span class="keys">${b.keys}</span>${body || '<div class="nothing">Empty</div>'}</div>`;
+  }).join('');
+  return `<p class="intro">Pick a film, then <span class="kbd">↑</span> <span class="kbd">↓</span> move it a rung and <span class="kbd">←</span> <span class="kbd">→</span> move it to the next group. Seen films on the seed rungs become seeds on the next recut.</p><div class="cols">${cols}</div>`;
+}
+function viewWatch(){
+  const w = watch();
+  if(!w.length) return `<div class="list"><div class="empty"><b>Nothing on the watchlist.</b><span class="kbd">←</span> <span class="kbd">→</span> on a film you haven't seen puts it here.</div></div>`;
+  return `<div class="list">${w.map(f => {
+    const g = st(f.slug);
+    const act = S.wl === f.slug
+      ? `<span class="mini">${[1,2,3,4,5].map(i => `<button data-a="watched" data-i="${i}" data-s="${esc(f.slug)}" title="${esc(label('seen', i))}">${i}</button>`).join('')}</span>`
+      : `<button class="pill" data-a="wopen" data-s="${esc(f.slug)}">Watched it</button>`;
+    return `<div class="li">${poster(f)}<span class="tt"><b>${esc(f.title)}</b><em>${esc(f.year)} · ${esc(f.dirs.join(', '))}${f.runtime ? ' · ' + rt(f.runtime) : ''} · ${esc(label('unseen', g.interest))}</em></span><span class="act">${act}</span></div>`;
+  }).join('')}</div>`;
 }
 
-function renderReel(){
-  const reel = $('#reel'); reel.innerHTML = '';
-  const hideReviewed = $('#hide-reviewed').checked;
-  let headed = false;
-  DATA.films.forEach((f, i) => {
-    const st = cardState(f.slug);
-    if(hideReviewed && isReviewed(st)) return;
-    if(f.triage && !headed){
-      reel.appendChild(el('div','triage-head','From earlier reels &mdash; re-triage'));
-      headed = true;
-    }
-    reel.appendChild(renderCard(f, i));
-  });
-  renderTally();
-}
-
-// ---- state changes (storage-agnostic; the backend supplies saveDoc) ----
-function update(f, patch){
-  grades[f.slug] = Object.assign({}, cardState(f.slug), patch);
-  renderReel();
-  writeDoc(f.slug);
-}
-function setStatus(f, val){
-  const st = cardState(f.slug);
-  if(st.status === val) return update(f, {status:null, rating:null, interest:null, never:false});
-  // Switching sides drops the other side's answer, so a stale value can't linger.
-  update(f, val === 'seen' ? {status:'seen', interest:null, never:false}
-                           : {status:'unseen', rating:null});
-}
-function setRating(f, i){ update(f, {rating: cardState(f.slug).rating === i ? null : i}); }
-function setInterest(f, i){ update(f, {interest: cardState(f.slug).interest === i ? null : i, never:false}); }
-function toggleNever(f){ update(f, {never: !cardState(f.slug).never, interest:null}); }
-
-// Writes queue per film rather than dropping while one is in flight -- the
-// seen/unseen flow is two quick taps, and the second must not be lost. Each
-// write sends the state as of when it runs, so the last one always wins.
+// ---- writes -----------------------------------------------------------------
+// Writes queue per film rather than dropping while one is in flight -- two
+// quick verdicts on one film must both land, the last one winning.
 const queues = {};
 function writeDoc(slug){
-  const f = DATA.films.find(x=>x.slug===slug);
-  queues[slug] = (queues[slug] || Promise.resolve()).then(() =>
-    saveDoc(slug, Object.assign({slug, title: f?f.title:slug}, cardState(slug),
-                                {pool: f ? f.pool : null, ts: Date.now()}))
-  ).catch(e => console.warn('grade write failed', e));
+  const f = BY[slug], g = st(slug);
+  S.lastWrite = Date.now(); S.inflight++;
+  queues[slug] = (queues[slug] || Promise.resolve()).then(() => saveDoc(slug, {
+    slug, title: f ? f.title : slug, grade: g.grade, status: g.status, rating: g.rating,
+    interest: g.interest, never: g.never, pool: f ? f.pool : null, ts: Date.now()}))
+  .catch(e => { console.warn('grade write failed', e); toast('Could not save, is the server running?'); })
+  .finally(() => { S.inflight--; });
+}
+function setGrade(slug, patch, extra){
+  S.history.push(Object.assign({slug, prev: grades[slug] ? {...grades[slug]} : null, order: [...S.order], last: S.last}, extra));
+  grades[slug] = Object.assign({}, st(slug), patch, {ts: Date.now()});
+  writeDoc(slug);
 }
 
-function renderTally(){
-  let rated=0, watch=0, never=0, legacy=0, graded=0;
-  for(const f of DATA.films){
-    const st = cardState(f.slug);
-    if(st.status === 'seen' && st.rating) rated++;
-    if(st.status === 'unseen' && st.interest >= HIT) watch++;
-    if(st.status === 'unseen' && st.never) never++;
-    if(st.grade && !isReviewed(st)) legacy++;
-    if(isReviewed(st)) graded++;
+// ---- the grammar engine -----------------------------------------------------
+function current(){ return S.tab === 'grade' ? queue()[0] || null : null; }
+function key(k){
+  const f = current();
+  if(k === 'ArrowLeft' || k === 'ArrowRight'){
+    if(!f) return;
+    if(!S.pending){ S.pending = k === 'ArrowLeft' ? 'L' : 'R'; paintCompass(); return; }
+    return verdict(f, k);
   }
-  $('#t-rated').textContent = rated;
-  $('#t-watch').textContent = watch;
-  $('#t-never').textContent = never;
-  $('#t-legacy').textContent = legacy;
-  $('#t-graded').textContent = graded;
+  if(f && S.pending) return verdict(f, k);
+  nudge(k === 'ArrowUp' ? 1 : -1);
 }
-
-// ---- review session: one card at a time, keyboard-driven -------------
-// Flow: "seen it?" (<-/-> or click) -> rate (seen: 1-5 enjoyment; unseen:
-// 1-5 want-to-see, or X / click for a hard never). Each answer saves through
-// the exact same setStatus/setRating/setInterest/toggleNever calls the list
-// view uses, so the list behind the overlay is always in sync.
-let session = null; // {queue, idx, stage, stats}
-
-function sessionStageFor(f){
-  return cardState(f.slug).status ? 'rate' : 'seen';
+function paintCompass(){ const s = $('#cpslot'); if(s) s.innerHTML = compass(); }
+function verdict(f, k){
+  const side = S.pending === 'L' ? 'unseen' : 'seen', lv = LAND[side][k];
+  const dir = {ArrowLeft:'l', ArrowRight:'r', ArrowUp:'u', ArrowDown:'d'}[k];
+  setGrade(f.slug, gradeFor(side, lv));
+  S.pending = null; S.pendingFor = null; S.last = {slug: f.slug, side}; S.times.push(Date.now());
+  S.echo = rerank(f, side, lv);
+  advance(side, lv, dir);
 }
-
-function openSession(){
-  const queue = DATA.films.filter(f => !isReviewed(cardState(f.slug)));
-  if(!queue.length){
-    alert("Nothing left to review — everything's either rated, watchlisted, or marked never.");
-    return;
+function nudge(d){
+  if(!S.last) return;
+  const {slug, side} = S.last, rungs = LADDER[side].map(r => r[0]);
+  const i = rungs.indexOf(levelOf(st(slug))), j = Math.max(0, Math.min(rungs.length - 1, i + d));
+  if(i === j || i < 0) return;
+  setGrade(slug, gradeFor(side, rungs[j]), {nudge: true});
+  const s = $('#lastslot'); if(s){ s.innerHTML = lastChip(); s.firstElementChild.classList.add('bump'); }
+  if(S.tab === 'sort'){ S.moved = new Set([slug]); renderMain(false); }
+  const h = $('#hud'); if(h) h.outerHTML = hud();
+  renderHeader();
+}
+// Live re-rank: a strong verdict pulls up to three look-alikes to the front
+// (or sends them to the back) so a lean gets confirmed or broken while it's
+// fresh. Order lives only in this page; the next recut replaces it.
+function sim(a, b){
+  let s = 0;
+  if(a.dirs.some(x => b.dirs.includes(x))) s += 3;
+  const va = (a.viaSeeds || []).map(v => v[0]);
+  s += (b.viaSeeds || []).filter(v => va.includes(v[0])).length;
+  s += 0.5 * a.genres.filter(x => b.genres.includes(x)).length;
+  return s;
+}
+function rerank(f, side, lv){
+  const pos = isPos(side, lv), neg = lv === 'nv' || (side === 'seen' && lv === 1);
+  S.moved = new Set();
+  if(!pos && !neg) return '';
+  const like = queue().filter(x => x.slug !== f.slug).map(x => [x, sim(f, x)]).filter(([, s]) => s >= 3)
+    .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([x]) => x);
+  if(!like.length) return '';
+  const ids = like.map(x => x.slug), rest = S.order.filter(s => !ids.includes(s));
+  const names = esc(like.map(x => x.title).join(', '));
+  if(pos){
+    const at = rest.findIndex(s => !done(st(s)) && s !== f.slug);
+    rest.splice(at < 0 ? rest.length : at, 0, ...ids);
+    S.order = rest; ids.forEach(s => S.moved.add(s));
+    return `<b>Pulled forward</b> ${names}, to test the lean while it's fresh.`;
   }
-  session = {queue, idx: 0, stats: {seen:0, unseen:0, never:0}};
-  session.stage = sessionStageFor(queue[0]);
-  $('#session-overlay').classList.add('open');
-  document.addEventListener('keydown', sessionKeydown);
-  renderSession();
+  S.order = rest.concat(ids);
+  return `<b class="neg">Pushed back</b> ${names}.`;
+}
+function advance(side, lv, dir){
+  renderHeader();
+  const old = $('#focus'), stage = $('#stage'), q = queue();
+  if(!old || !stage || !q.length){ renderMain(); return; }
+  $('#stampslot').innerHTML = `<span class="stamp ${isPos(side, lv) ? 'pos' : ''}">${esc(label(side, lv))}</span>`;
+  // The outgoing card is a clone that animates away; the next film is live
+  // immediately, so keys pressed mid-animation land on it.
+  const ghost = old.cloneNode(true);
+  ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+  ghost.classList.add('ghost', 'ex-' + dir); ghost.style.top = old.offsetTop + 'px';
+  stage.appendChild(ghost); setTimeout(() => ghost.remove(), 320);
+  old.outerHTML = focusCard(q[0], q);
+  $('#focus').classList.add('fresh');
+  const h = $('#hud'); if(h) h.outerHTML = hud();
+  $('#strip').innerHTML = stripHtml(q);
+  preload();
+}
+function undo(){
+  if(S.pending && S.tab === 'grade'){ S.pending = null; paintCompass(); return; }
+  const h = S.history.pop(); if(!h) return;
+  grades[h.slug] = h.prev ? {...h.prev} : normalize({});
+  writeDoc(h.slug);
+  S.order = h.order; S.last = h.last; S.echo = ''; S.moved = new Set(); S.pendingFor = null;
+  if(!h.nudge){ S.times.pop(); S.order = [h.slug, ...S.order.filter(s => s !== h.slug)]; }
+  renderHeader(); renderMain(false); toast('Undone');
+}
+function skip(){
+  const f = current(); if(!f) return;
+  S.pending = null; S.pendingFor = null;
+  S.order = S.order.filter(s => s !== f.slug).concat(f.slug);
+  renderMain(false); $('#focus')?.classList.add('fresh');
+}
+function sortKey(k){
+  if(!S.sel) return;
+  const g = st(S.sel);
+  if(k === 'ArrowUp' || k === 'ArrowDown'){ S.last = {slug: S.sel, side: g.status}; nudge(k === 'ArrowUp' ? 1 : -1); return; }
+  const i = BUCKETS.indexOf(bucketOf(g)), nb = BUCKETS[(i + (k === 'ArrowRight' ? 1 : -1) + 4) % 4];
+  setGrade(S.sel, gradeFor(nb.side, nb.land), {nudge: true});
+  S.moved = new Set([S.sel]); renderHeader(); renderMain(false);
 }
 
-function closeSession(){
-  session = null;
-  $('#session-overlay').classList.remove('open');
-  document.removeEventListener('keydown', sessionKeydown);
-}
+// ---- navigation: pools and profiles are separate pages; cross-document view
+// transitions (where supported) make the switch a crossfade. ------------------
+const poolUrl = (profile, pool) => '/p/' + encodeURIComponent(profile) + '/' + (pool && pool !== 'mix' ? encodeURIComponent(pool) + '/' : '');
+function go(url){ document.body.style.transition = 'opacity .15s'; document.body.style.opacity = '.4'; location.href = url; }
 
-function sessionAdvance(){
-  session.idx++;
-  if(session.idx >= session.queue.length){ renderSessionDone(); return; }
-  session.stage = sessionStageFor(session.queue[session.idx]);
-  renderSession();
-}
-
-// Stage 1, "seen it?" -- a plain yes/no, same either way: set status, move
-// to stage 2. No verdict is recorded yet; that's stage 2's job.
-function sessionSetSeen(f, val){
-  if(cardState(f.slug).status !== val) setStatus(f, val);
-  session.stats[val]++;
-  session.stage = 'rate';
-  renderSession();
-}
-
-// Stage 2, unseen branch: "how much do you want to watch it?" 1-5 is
-// interest; left arrow (or X) is never -- below the scale entirely:
-// offensive or plain bad, push the next reel away from things like it.
-function sessionRate(f, i){
-  if(cardState(f.slug).status === 'seen') setRating(f, i); else setInterest(f, i);
-  sessionAdvance();
-}
-
-function sessionNever(f){
-  const st = cardState(f.slug);
-  if(st.status === 'seen') setRating(f, 1);       // no separate "never" for a seen film --
-  else { toggleNever(f); session.stats.never++; } // 1-star already means "hated it"
-  sessionAdvance();
-}
-
-function sessionKeydown(e){
-  if(!session) return;
-  if(e.key === 'Escape'){ e.preventDefault(); closeSession(); return; }
-  if(session.idx >= session.queue.length) return; // done screen: only Escape does anything
-  const f = session.queue[session.idx];
-  if(session.stage === 'seen'){
-    if(e.key === 'ArrowLeft'){ e.preventDefault(); sessionSetSeen(f, 'unseen'); }
-    else if(e.key === 'ArrowRight'){ e.preventDefault(); sessionSetSeen(f, 'seen'); }
-  } else if(session.stage === 'rate'){
-    if(/^[1-5]$/.test(e.key)){ e.preventDefault(); sessionRate(f, parseInt(e.key, 10)); }
-    else if(e.key.toLowerCase() === 'x'){ e.preventDefault(); sessionNever(f); }
-    else if(e.key === 'ArrowLeft' && cardState(f.slug).status === 'unseen'){
-      e.preventDefault(); sessionNever(f);
-    }
-  }
-}
-
-function renderSession(){
-  const f = session.queue[session.idx];
-  const card = $('#session-card');
-  card.innerHTML = '';
-
-  const top = el('div','modal-top');
-  top.appendChild(el('span','session-progress', `Reviewing ${session.idx+1} of ${session.queue.length}`));
-  const exit = el('button','modal-exit','✕ Exit (Esc)');
-  exit.onclick = closeSession;
-  top.appendChild(exit);
-  card.appendChild(top);
-
-  const bodyRow = el('div','session-body');
-  const poster = el('div','session-poster');
-  if(f.poster){
-    const img = el('img','',''); img.src = f.poster; img.alt = f.title; poster.appendChild(img);
-  } else poster.appendChild(el('div','ph', f.title.charAt(0)));
-  bodyRow.appendChild(poster);
-
-  const info = el('div','session-info');
-  info.innerHTML = `<span class="title">${f.title}</span> <span class="year">${f.year}</span>`;
-  const rt = runtimeStr(f.runtime);
-  info.appendChild(el('div','meta',
-    `dir. ${f.dirs.join(', ')||'&mdash;'} &middot; starring ${(f.cast||[]).slice(0,4).join(', ')||'&mdash;'}<br>`+
-    `${f.genres.join(', ')||'&mdash;'}${rt?` &middot; ${rt}`:''} &middot; `+
-    `${f.rating??'&ndash;'}&#9733; from ${(f.count||0).toLocaleString()} ratings`));
-  if(f.synopsis) info.appendChild(el('div','synopsis', f.synopsis));
-  if(f.score != null) info.appendChild(el('div','why', why(f)));
-  bodyRow.appendChild(info);
-  card.appendChild(bodyRow);
-
-  const stage = el('div','session-stage');
-  if(session.stage === 'seen'){
-    stage.appendChild(el('div','session-prompt','Seen it?'));
-    const row = el('div','session-row');
-    const no = el('button','session-big no','\u2190 No, haven\u2019t seen it');
-    no.onclick = () => sessionSetSeen(f, 'unseen');
-    const yes = el('button','session-big yes','Yes, seen it \u2192');
-    yes.onclick = () => sessionSetSeen(f, 'seen');
-    row.appendChild(no); row.appendChild(yes);
-    stage.appendChild(row);
-    stage.appendChild(el('div','session-hint','\u2190 / \u2192 keys, or click'));
+let popKind = null;
+async function openPop(kind){
+  const btn = {pool: '#b-pool', genre: '#b-genre', prof: '#b-prof'}[kind], r = $(btn).getBoundingClientRect(), pop = $('#pop');
+  let h = '';
+  if(kind === 'pool'){
+    const opts = (DATA.pools.length > 1 ? [{name: 'mix', description: 'Every pool, interleaved'}] : []).concat(DATA.pools);
+    h = `<h6>Pools for ${esc(DATA.profile)}</h6>` + opts.map(p => `<button class="opt ${p.name === DATA.pool ? 'on' : ''}" data-a="pool" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${p.name === 'mix' ? 'Mix' : esc(p.name)}</b><em>${esc(p.description || '')}</em></span></button>`).join('')
+      + `<p class="hint">New pool: <code>profiles.py pool add &lt;name&gt; "&lt;description&gt;"</code>, then seed it.</p>`;
+  } else if(kind === 'genre'){
+    const gc = {}; FILMS.forEach(f => f.genres.forEach(g => gc[g] = (gc[g] || 0) + 1));
+    h = `<h6>Filter this reel</h6><button class="opt ${S.genres.size ? '' : 'on'}" data-a="allgenre"><span class="tick"></span><span class="l"><b>All genres</b></span></button>`
+      + Object.entries(gc).sort((a, b) => b[1] - a[1]).map(([g, c]) => `<button class="opt ${S.genres.has(g) ? 'on' : ''}" data-a="genre" data-g="${esc(g)}"><span class="tick"></span><span class="l"><b>${esc(g)}</b></span><span class="c">${c}</span></button>`).join('');
   } else {
-    const seen = cardState(f.slug).status === 'seen';
-    stage.appendChild(el('div','session-prompt', seen ? 'How much did you enjoy it?' : 'How inclined are you to watch?'));
-    const row = el('div','session-row');
-    const stars = el('div','session-stars ' + (seen ? 'rating' : 'interest'));
-    const tips = seen ? RATING_TIPS : INTEREST_TIPS;
-    for(let i=1;i<=5;i++){
-      const b = el('button','', seen ? '\u2605' : '\u25cf');
-      b.title = tips[i];
-      b.onclick = () => sessionRate(f, i);
-      stars.appendChild(b);
-    }
-    row.appendChild(stars);
-    if(!seen){
-      const nv = el('button','session-never',"\u2190 Never — don't show me this");
-      nv.title = "offensive or just plain bad -- don't show me things like this";
-      nv.onclick = () => sessionNever(f);
-      row.appendChild(nv);
-    }
-    stage.appendChild(row);
-    stage.appendChild(el('div','session-hint', seen ? 'press 1-5, or X for hated it' : `press 1-5 (${HIT}+ = want), or \u2190 / X for never`));
+    const list = await profiles();
+    h = `<h6>Profile</h6>` + list.map(p => `<button class="opt ${p.name === DATA.profile ? 'on' : ''}" data-a="prof" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${esc(p.name)}</b><em>${(p.pools || []).length} pool${(p.pools || []).length === 1 ? '' : 's'}</em></span></button>`).join('')
+      + `<p class="hint">New profile: <code>profiles.py new &lt;name&gt;</code> or <code>import_letterboxd.py</code>.</p>`;
   }
-  card.appendChild(stage);
+  pop.innerHTML = h;
+  const w = Math.min(380, innerWidth - 32);
+  pop.style.left = Math.max(16, Math.min(r.left, innerWidth - w - 16)) + 'px';
+  pop.style.top = (r.bottom + 8) + 'px';
+  pop.classList.add('open'); $('#scrim').classList.add('open'); popKind = kind;
 }
-
-function renderSessionDone(){
-  const card = $('#session-card');
-  const s = session.stats;
-  card.innerHTML = '';
-  const done = el('div','session-done');
-  done.appendChild(el('h2','','All caught up'));
-  done.appendChild(el('p','', `This round: ${s.seen} marked seen, ${s.unseen} added to the watchlist pile, ${s.never} ruled out.`));
-  const btn = el('button','session-big yes','Done');
-  btn.style.flex = 'none';
-  btn.onclick = closeSession;
-  done.appendChild(btn);
-  card.appendChild(done);
+async function profiles(){
+  if(S.profiles) return S.profiles;
+  if(!LOCAL) return [{name: DATA.profile, pools: DATA.pools.map(p => p.name)}];
+  try{ S.profiles = await (await fetch('/api/profiles')).json(); }
+  catch(e){ S.profiles = [{name: DATA.profile, pools: DATA.pools.map(p => p.name)}]; }
+  return S.profiles;
 }
+function closePop(){ ['#pop', '#pal', '#help'].forEach(s => $(s).classList.remove('open')); $('#scrim').classList.remove('open', 'dim'); popKind = null; }
 
-// ---- watchlist: unseen films at the scale's hit level+, sorted by how much you
-// want to see them. Pure client-side read of the same grades/DATA.films
-// state the list view already has -- no extra round trip. ------------------
-function watchlistItems(){
+let palItems = [], palHl = 0;
+function palAll(){
+  const gs = new Set(); FILMS.forEach(f => f.genres.forEach(g => gs.add(g)));
   const items = [];
-  for(const f of DATA.films){
-    const st = cardState(f.slug);
-    if(st.status === 'unseen' && st.interest >= HIT) items.push({f, interest: st.interest});
-  }
-  items.sort((a,b) => (b.interest - a.interest) || ((b.f.score||0) - (a.f.score||0)));
+  if(LOCAL) (DATA.pools.length > 1 ? [{name: 'mix'}] : []).concat(DATA.pools).forEach(p => items.push({k: 'Pool', l: p.name, run: () => go(poolUrl(DATA.profile, p.name))}));
+  [...gs].forEach(g => items.push({k: 'Genre', l: g, run: () => { S.genres = new Set([g]); renderHeader(); renderMain(); }}));
+  (S.profiles || []).forEach(p => items.push({k: 'Profile', l: p.name, run: () => go(poolUrl(p.name))}));
+  [['grade', 'Grade'], ['sort', 'Sort'], ['watch', 'Watchlist'], ['reel', 'Reel']].forEach(([t, l]) => items.push({k: 'Go', l, run: () => setTab(t)}));
+  if(LOCAL) items.push({k: 'Do', l: 'Recut', run: startRecut});
+  items.push({k: 'Do', l: 'Undo', run: undo});
+  FILMS.forEach(f => items.push({k: 'Film', l: `${f.title} (${f.year})`, run: () => openFilm(f.slug)}));
   return items;
 }
-
-function openWatchlist(){
-  wlRating = null; wlLast = null;
-  renderWatchlist();
-  $('#watchlist-overlay').classList.add('open');
-  document.addEventListener('keydown', watchlistKeydown);
+function openPal(){ profiles().then(() => { palDraw(); }); $('#pal').classList.add('open'); $('#scrim').classList.add('open', 'dim'); $('#pal-q').value = ''; palHl = 0; palDraw(); setTimeout(() => $('#pal-q').focus(), 30); }
+function palDraw(){
+  const q = $('#pal-q').value.trim().toLowerCase();
+  palItems = palAll().filter(it => !q || (it.l + ' ' + it.k).toLowerCase().includes(q)).slice(0, 40);
+  palHl = Math.min(palHl, Math.max(0, palItems.length - 1));
+  $('#pal-l').innerHTML = palItems.map((it, i) => `<button class="opt ${i === palHl ? 'hl' : ''}" data-pi="${i}"><span class="l"><b>${esc(it.l)}</b></span><span class="c">${it.k}</span></button>`).join('') || `<div class="opt"><span class="l"><em>No match</em></span></div>`;
 }
-function closeWatchlist(){
-  $('#watchlist-overlay').classList.remove('open');
-  document.removeEventListener('keydown', watchlistKeydown);
+function openFilm(slug){
+  if(done(st(slug))){ S.sel = slug; setTab('sort', true); return; }
+  S.genres.clear(); S.order = [slug, ...S.order.filter(s => s !== slug)];
+  setTab('grade');
 }
-function watchlistKeydown(e){ if(e.key === 'Escape'){ e.preventDefault(); closeWatchlist(); } }
+function openHelp(){
+  const row = (keys, side, lv) => `<div class="k"><span>${keys.split(' ').map(x => `<span class="kbd">${x}</span>`).join(' ')}</span><span><b class="${isPos(side, lv) ? 'pos' : ''}">${esc(label(side, lv))}</b></span></div>`;
+  const tiers = Object.keys(SC.seed_tiers).sort().reverse().join(' and ');
+  $('#help').innerHTML = `<h2>Two keys per film</h2><div class="g2">
+    <div><h3><span class="kbd">←</span> Haven't seen</h3>${row('← ←', 'unseen', LAND.unseen.ArrowLeft)}${row('← →', 'unseen', LAND.unseen.ArrowRight)}${row('← ↑', 'unseen', LAND.unseen.ArrowUp)}${row('← ↓', 'unseen', 'nv')}</div>
+    <div><h3><span class="kbd">→</span> Seen it</h3>${row('→ ←', 'seen', LAND.seen.ArrowLeft)}${row('→ →', 'seen', LAND.seen.ArrowRight)}${row('→ ↑', 'seen', LAND.seen.ArrowUp)}${row('→ ↓', 'seen', LAND.seen.ArrowDown)}</div></div>
+    <p><b>After a verdict</b>, <span class="kbd">↑</span> <span class="kbd">↓</span> move it one rung while the next film waits. <b>Space</b> skips, <b>Z</b> or <b>Backspace</b> undoes, <b>Esc</b> cancels a half-made verdict, <b>⌘K</b> jumps anywhere.</p>
+    <p><b>What it does.</b> ${esc(SC.description)} Seen films at ${tiers}★ become this pool's seeds on the next recut. Hits widen the search; dislikes and nevers push away, nevers in every pool. Want-to-see never seeds; that takes a real watch.</p>
+    <p><b>Recut</b> pulls your verdicts, retunes the four channel weights (graph, theme, people, quality), promotes seeds, re-crawls letterboxd and rebuilds the reel.</p>`;
+  $('#help').classList.add('open'); $('#scrim').classList.add('open', 'dim');
+}
 
-function renderWatchlist(){
-  const card = $('#watchlist-card');
-  card.innerHTML = '';
-  const top = el('div','modal-top');
-  top.appendChild(el('span','session-progress','Watchlist \u2014 by how much you want to see it'));
-  const exit = el('button','modal-exit','\u2715 Close (Esc)');
-  exit.onclick = closeWatchlist;
-  top.appendChild(exit);
-  card.appendChild(top);
-
-  if(wlLast){
-    const n = el('div','wl-notice');
-    n.appendChild(el('span','', `Rated <b>${wlLast.f.title}</b> ${'★'.repeat(wlLast.rating)} &mdash; `+
-      `${RATING_TIPS[wlLast.rating]}. Counts toward seeding on the next re-weigh.`));
-    const undo = el('button','','undo');
-    undo.onclick = () => { update(wlLast.f, wlLast.prev); wlLast = null; renderWatchlist(); };
-    n.appendChild(undo);
-    card.appendChild(n);
+// ---- recut: the full pipeline as a background job on the local server ------
+const SEGS = ['Pull grades', 'Tune weights', 'Promote seeds', 'Crawl', 'Score', 'Build'];
+const SEG_OF = [['pull grades', 0], ['tune', 1], ['promote', 2], ['crawl', 3], ['score', 4], ['report', 5], ['poster', 5], ['build', 5], ['keepers', 5]];
+let recutTimer = null;
+function paintRecut(){
+  const R = S.recut, box = $('#rc-in');
+  if(!R){ box.innerHTML = ''; return; }
+  const bars = SEGS.map((s, i) => `<div class="st ${R.running && i === R.seg ? 'now' : ''}"><i style="--w:${i < R.seg || R.done ? 100 : i === R.seg && R.running ? 50 : 0}%"></i><span>${s}</span></div>`).join('');
+  const head = R.error ? `<b>Recut stopped</b><span class="ln"></span>` : R.done ? `<b>New reel cut</b><span class="ln">Loading it…</span>` : `<b>Recutting ${IS_MIX ? 'every pool' : esc(DATA.pool)}</b><span class="ln">${esc(R.step || 'Starting…')}${R.line ? ' · ' + esc(R.line) : ''}</span>`;
+  box.innerHTML = `<div class="top">${head}<button data-a="rclog">${R.showLog ? 'Hide log' : 'Log'}</button><button data-a="rchide">${R.running ? 'Run in background' : 'Close'}</button></div>
+    <div class="steps">${bars}</div>${R.error ? `<div class="err">${esc(R.error)}</div>` : ''}${R.showLog ? `<pre>${esc((R.log || []).join('\n'))}</pre>` : ''}`;
+  const pre = box.querySelector('pre'); if(pre) pre.scrollTop = pre.scrollHeight;
+}
+async function startRecut(){
+  if(!LOCAL) return;
+  if(S.recut && S.recut.running){ $('#rc').classList.add('open'); return; }
+  S.recut = {running: true, seg: 0, step: null, line: '', log: [], showLog: false};
+  $('#rc').classList.add('open'); paintRecut(); renderHeader();
+  try{
+    const r = await fetch(API + '/reweigh?pool=' + encodeURIComponent(DATA.pool), {method: 'POST'});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok && d.error !== 'already running') throw new Error(d.error || ('HTTP ' + r.status));
+  }catch(e){ S.recut = Object.assign(S.recut, {running: false, error: 'Could not start: ' + e.message}); paintRecut(); renderHeader(); return; }
+  watchRecut();
+}
+function watchRecut(){ pollRecut(); clearInterval(recutTimer); recutTimer = setInterval(pollRecut, 1200); }
+async function pollRecut(){
+  let d; try{ d = await (await fetch(API + '/reweigh')).json(); }catch(e){ return; }
+  const R = S.recut; if(!R) return;
+  R.log = d.log || [];
+  if(d.running){
+    const s = (d.step || '').toLowerCase(), hit = SEG_OF.find(([k]) => s.includes(k));
+    if(hit) R.seg = hit[1];
+    R.step = d.step; R.line = [...R.log].reverse().find(l => l && !l.startsWith('==')) || '';
+  } else {
+    clearInterval(recutTimer); R.running = false;
+    if(d.error){ R.error = d.error; R.showLog = true; $('#rc').classList.add('open'); }
+    else { R.done = true; R.seg = 6; $('#rc').classList.add('open'); setTimeout(() => location.reload(), 900); }
   }
+  paintRecut(); renderHeader();
+}
 
-  const items = watchlistItems();
-  if(!items.length){
-    card.appendChild(el('div','wl-empty',
-      'Nothing here yet \u2014 in the list or the review session, rate an unseen film 3\u20135 on '+
-      '\u201chow inclined are you to watch?\u201d and it lands here.'));
+// ---- misc -------------------------------------------------------------------
+let toastT;
+function toast(msg, undoable){
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>${undoable ? '<button data-a="undo">Undo</button>' : ''}`;
+  t.classList.add('open'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('open'), 3000);
+}
+function setTab(k, keepSel){
+  S.tab = k; S.wl = null; S.moved = new Set(); if(!keepSel) S.sel = null;
+  closePop(); renderHeader(); renderMain();
+  try{ localStorage.setItem('cinescope-tab', k); }catch(e){}
+}
+function act(a, el){
+  const s = el.dataset.s, f = BY[s];
+  switch(a){
+    case 'jump': S.order = [s, ...S.order.filter(x => x !== s)]; renderMain(false); $('#focus')?.classList.add('fresh'); break;
+    case 'tile': openFilm(s); break;
+    case 'sel': S.sel = S.sel === s ? null : s; S.moved = new Set(); renderMain(false); break;
+    case 'wopen': S.wl = s; renderMain(false); break;
+    case 'watched': { const i = +el.dataset.i; setGrade(s, gradeFor('seen', i)); S.wl = null; renderHeader(); renderMain(false); toast(`${f.title} · ${label('seen', i)}`, true); break; }
+    case 'pool': closePop(); if(el.dataset.p !== DATA.pool) go(poolUrl(DATA.profile, el.dataset.p)); break;
+    case 'prof': closePop(); if(el.dataset.p !== DATA.profile) go(poolUrl(el.dataset.p)); break;
+    case 'genre': { const g = el.dataset.g; S.genres.has(g) ? S.genres.delete(g) : S.genres.add(g); renderHeader(); renderMain(); openPop('genre'); break; }
+    case 'allgenre': S.genres.clear(); renderHeader(); renderMain(); closePop(); break;
+    case 'ungenre': S.genres.delete(el.dataset.g); renderHeader(); renderMain(); break;
+    case 'recut': startRecut(); break;
+    case 'rclog': S.recut.showLog = !S.recut.showLog; paintRecut(); break;
+    case 'rchide': $('#rc').classList.remove('open'); if(S.recut && !S.recut.running && !S.recut.done){ S.recut = null; renderHeader(); } break;
+    case 'undo': undo(); break;
+  }
+}
+
+document.addEventListener('click', e => {
+  const pi = e.target.closest('[data-pi]'); if(pi){ const it = palItems[+pi.dataset.pi]; closePop(); it && it.run(); return; }
+  const kb = e.target.closest('[data-k]');
+  if(kb){ const k = kb.dataset.k; if(k === 'nudge-up') nudge(1); else if(k === 'nudge-down') nudge(-1); else if(k) key(k); return; }
+  const tab = e.target.closest('[data-tab]'); if(tab){ setTab(tab.dataset.tab); return; }
+  if(e.target.closest('#b-pool')){ if(LOCAL && DATA.pools.length > 1) popKind === 'pool' ? closePop() : openPop('pool'); return; }
+  if(e.target.closest('#b-genre')){ popKind === 'genre' ? closePop() : openPop('genre'); return; }
+  if(e.target.closest('#b-prof')){ popKind === 'prof' ? closePop() : openPop('prof'); return; }
+  if(e.target.closest('#b-cmd')){ openPal(); return; }
+  if(e.target.closest('#b-help')){ openHelp(); return; }
+  if(e.target.closest('#b-recut')){ startRecut(); return; }
+  if(e.target.id === 'scrim'){ closePop(); return; }
+  const a = e.target.closest('[data-a]'); if(a) act(a.dataset.a, a);
+});
+$('#pal-q').addEventListener('input', () => { palHl = 0; palDraw(); });
+document.addEventListener('keydown', e => {
+  if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); $('#pal').classList.contains('open') ? closePop() : openPal(); return; }
+  if($('#pal').classList.contains('open')){
+    if(e.key === 'ArrowDown'){ e.preventDefault(); palHl = Math.min(palHl + 1, palItems.length - 1); palDraw(); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); palHl = Math.max(palHl - 1, 0); palDraw(); }
+    else if(e.key === 'Enter'){ e.preventDefault(); const it = palItems[palHl]; closePop(); it && it.run(); }
+    else if(e.key === 'Escape') closePop();
     return;
   }
-  for(const {f, interest} of items){
-    const row = el('div','wl-row');
-    const poster = el('div','wl-poster');
-    if(f.poster){ const img = el('img','',''); img.src = f.poster; img.alt = f.title; poster.appendChild(img); }
-    else poster.appendChild(el('div','ph', f.title.charAt(0)));
-    row.appendChild(poster);
-    const info = el('div','wl-info');
-    info.innerHTML = `<span class="title">${f.title}</span><span class="year">${f.year}</span>`;
-    info.appendChild(el('div','meta', `dir. ${f.dirs.join(', ')||'&mdash;'} &middot; ${f.genres.join(', ')||'&mdash;'}`));
-    row.appendChild(info);
-    const act = el('div','wl-act');
-    if(wlRating === f.slug){
-      const stars = el('div','wl-stars');
-      const tip = el('div','wl-tip','how much did you enjoy it?');
-      const btns = [];
-      for(let i=1;i<=5;i++){
-        const b = el('button','', '\u2605');
-        b.title = RATING_TIPS[i];
-        b.onmouseenter = () => { btns.forEach((x,j) => x.classList.toggle('preview', j < i)); tip.textContent = RATING_TIPS[i]; };
-        b.onclick = () => rateWatched(f, i);
-        btns.push(b); stars.appendChild(b);
-      }
-      const cancel = el('button','wl-btn','\u2715');
-      cancel.onclick = () => { wlRating = null; renderWatchlist(); };
-      stars.appendChild(cancel);
-      act.appendChild(stars);
-      act.appendChild(tip);
-    } else {
-      const dots = el('div','wl-dots');
-      for(let i=1;i<=5;i++) dots.appendChild(el('span', i<=interest ? 'lit' : '', i<=interest ? '\u25cf' : '\u25cb'));
-      act.appendChild(dots);
-      const watched = el('button','wl-btn','watched it \u2192 rate');
-      watched.onclick = () => { wlRating = f.slug; renderWatchlist(); };
-      act.appendChild(watched);
-    }
-    row.appendChild(act);
-    card.appendChild(row);
-  }
+  if(e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input,textarea,select')) return;
+  if(e.key === 'Escape'){ if(S.pending && S.tab === 'grade'){ S.pending = null; paintCompass(); } else if(S.sel){ S.sel = null; renderMain(false); } closePop(); return; }
+  if(e.key === '?'){ e.preventDefault(); $('#help').classList.contains('open') ? closePop() : openHelp(); return; }
+  if(document.querySelector('.pop.open')) return;
+  const arrow = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key);
+  if(S.tab === 'sort'){ if(arrow && S.sel){ e.preventDefault(); sortKey(e.key); } return; }
+  if(e.key === 'z' || e.key === 'Z' || e.key === 'Backspace'){ e.preventDefault(); undo(); return; }
+  if(S.tab !== 'grade') return;
+  if(arrow){ e.preventDefault(); key(e.key); return; }
+  if(e.key === ' '){ e.preventDefault(); skip(); return; }
+});
+addEventListener('resize', placeBar);
+
+// Called by the backend whenever a fresh set of grades arrives (another tab,
+// a phone on the same wifi). Skipped while this page's own writes settle.
+function applyRemote(next){
+  if(S.inflight || Date.now() - S.lastWrite < 2500) return;
+  const a = JSON.stringify(next), b = JSON.stringify(grades);
+  if(a === b) return;
+  const before = current();
+  grades = next;
+  renderHeader();
+  if(S.tab === 'grade'){
+    if(current() !== before) renderMain(false);
+    else { const h = $('#hud'); if(h) h.outerHTML = hud(); }
+  } else renderMain(false);
 }
-
-// Watched something off the watchlist: it becomes seen + rated, the same
-// state the list view and review session write, so pull_grades/promote_seeds
-// pick it up on the next re-weigh (seed tiers seed, hits anchor, dislikes push away).
-let wlRating = null, wlLast = null;
-function rateWatched(f, rating){
-  const prev = Object.assign({}, cardState(f.slug));
-  update(f, {status:'seen', rating, interest:null, never:false});
-  wlRating = null;
-  wlLast = {f, rating, prev};
-  renderWatchlist();
+function ident(){
+  // A one-second studio ident on the first visit of a session. Any key or
+  // click skips it; reduced-motion users never see it.
+  let seen = true;
+  try{ seen = sessionStorage.getItem('cinescope-ident') === '1'; sessionStorage.setItem('cinescope-ident', '1'); }catch(e){}
+  if(seen || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const el = $('#ident'); el.hidden = false;
+  $('#ident-sub').textContent = 'Now showing · ' + (IS_MIX ? 'every pool' : DATA.pool);
+  const kill = () => { el.remove(); removeEventListener('keydown', kill, true); };
+  el.classList.add('gone'); el.addEventListener('animationend', e => { if(e.animationName === 'fadeout') kill(); });
+  el.addEventListener('click', kill); addEventListener('keydown', kill, true);
 }
-
-// ---- re-weigh: triggers the full pipeline (pull grades -> tune -> promote
-// seeds -> re-crawl -> score -> build) as a background job on the server,
-// polls for progress, reloads onto the new pool when it finishes. Local
-// mode only -- wired in LOCAL_BACKEND_JS, hidden in artifact mode (no
-// server to run a subprocess pipeline on claude.ai). ------------------------
-let reweighTimer = null;
-
-function openReweigh(){
-  if(!confirm('This re-crawls letterboxd from your updated grading and can take '+
-              'several minutes. Start it now?')) return;
-  renderReweighShell();
-  $('#reweigh-overlay').classList.add('open');
-  $('#btn-reweigh').disabled = true;
-  fetch(API + '/reweigh?pool=' + encodeURIComponent(DATA.pool), {method:'POST'}).then(r => r.json()).then(d => {
-    if(d.error && d.error !== 'already running'){ reweighShowFatal(d.error); return; }
-    pollReweigh();
-    reweighTimer = setInterval(pollReweigh, 1500);
-  }).catch(e => reweighShowFatal(String(e)));
-}
-
-function closeReweigh(){
-  $('#reweigh-overlay').classList.remove('open');
-  // Closing the modal only stops this tab's polling -- the job is a
-  // server-side background thread and keeps running either way.
-  if(reweighTimer){ clearInterval(reweighTimer); reweighTimer = null; }
-}
-
-function reweighShowFatal(msg){
-  $('#btn-reweigh').disabled = false;
-  $('#reweigh-card').appendChild(el('div','reweigh-error', '\u26a0 could not start: ' + msg));
-}
-
-function renderReweighShell(){
-  const card = $('#reweigh-card');
-  card.innerHTML = '';
-  const top = el('div','modal-top');
-  top.appendChild(el('span','session-progress','Re-weighing & generating new pool'));
-  const exit = el('button','modal-exit','\u2715 Close');
-  exit.onclick = closeReweigh;
-  top.appendChild(exit);
-  card.appendChild(top);
-  card.appendChild(el('div','reweigh-intro',
-    (IS_MIX ? 'For every pool: pulls' : 'Pulls') + ' your grading into the model, retunes the channel weights, folds confirmed '+
-    'keepers into the seeds, re-crawls letterboxd and rescores. Several minutes per pool, '+
-    'typically. Closing this window does not stop it \u2014 keep grading, check back any time.'));
-  const status = el('div','reweigh-status');
-  status.appendChild(el('div','reweigh-spinner'));
-  status.appendChild(el('span','','starting\u2026'));
-  card.appendChild(status);
-  card.appendChild(el('div','reweigh-log',''));
-}
-
-function pollReweigh(){
-  fetch(API + '/reweigh').then(r => r.json()).then(d => {
-    const card = $('#reweigh-card');
-    if(!card) return;
-    let status = card.querySelector('.reweigh-status');
-    const log = card.querySelector('.reweigh-log');
-    if(!status){ renderReweighShell(); status = card.querySelector('.reweigh-status'); }
-    status.innerHTML = '';
-    if(d.running){
-      status.appendChild(el('div','reweigh-spinner'));
-      status.appendChild(el('span','','running: '));
-      status.appendChild(el('span','reweigh-step', d.step || '\u2026'));
-    } else {
-      status.appendChild(el('span','', d.error ? 'stopped' : 'finished'));
-    }
-    if(log){ log.textContent = (d.log||[]).join('\n'); log.scrollTop = log.scrollHeight; }
-
-    if(!d.running){
-      if(reweighTimer){ clearInterval(reweighTimer); reweighTimer = null; }
-      $('#btn-reweigh').disabled = false;
-      if(!card.querySelector('.reweigh-error, .reweigh-done')){
-        if(d.error) card.appendChild(el('div','reweigh-error', '\u26a0 ' + d.error));
-        else {
-          card.appendChild(el('div','reweigh-done','Done \u2014 reloading onto the new pool\u2026'));
-          setTimeout(() => location.reload(), 1200);
-        }
-      }
-    }
-  }).catch(() => {});
+function start(){
+  ident();
+  try{ const t = localStorage.getItem('cinescope-tab'); if(['grade', 'sort', 'watch', 'reel'].includes(t)) S.tab = t; }catch(e){}
+  renderHeader(); renderMain();
 }
 
 __BACKEND_JS__
+}
 </script>
+</body>
+</html>
 """
 
 ARTIFACT_BACKEND_JS = r"""let db = null;
-
 async function saveDoc(slug, body){
   if(!db) return;
   await db.collection('grades').doc(slug).set(body);
 }
-
-$('#hide-reviewed').addEventListener('change', renderReel);
-$('#btn-review-session').addEventListener('click', openSession);
-$('#btn-watchlist').addEventListener('click', openWatchlist);
-$('#btn-reweigh').style.display = 'none'; // no server to run a pipeline on claude.ai
-
 async function boot(){
-  renderStats();
-  renderPools();
-  renderPeople();
-  renderReel();
+  start();
   try{
     db = await claude.use('db');
     if(db){
       db.collection('grades').onSnapshot(snap => {
         const next = {};
         snap.docs.forEach(d => { const v = d.data(); if(v && v.slug) next[v.slug] = normalize(v); });
-        grades = next;
-        renderReel();
+        applyRemote(next);
       }, err => console.warn('grades snapshot error', err));
     }
   }catch(e){ console.warn('db unavailable', e); }
@@ -1212,52 +1237,30 @@ boot();"""
 LOCAL_BACKEND_JS = r"""async function fetchGrades(){
   const res = await fetch(API + '/grades');
   if(!res.ok) throw new Error('fetch grades: ' + res.status);
-  const rows = await res.json();
   const next = {};
-  rows.forEach(v => { if(v && v.slug) next[v.slug] = normalize(v); });
+  (await res.json()).forEach(v => { if(v && v.slug) next[v.slug] = normalize(v); });
   return next;
 }
-
 async function saveDoc(slug, body){
   const res = await fetch(API + '/grades/' + encodeURIComponent(slug), {
-    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
-  });
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   if(!res.ok) throw new Error('POST grade: ' + res.status);
 }
-
-$('#hide-reviewed').addEventListener('change', renderReel);
-$('#btn-review-session').addEventListener('click', openSession);
-$('#btn-watchlist').addEventListener('click', openWatchlist);
-$('#btn-reweigh').addEventListener('click', openReweigh);
-
 async function boot(){
-  renderStats();
-  renderPools();
-  renderPeople();
-  renderReel();
-  try{ grades = await fetchGrades(); renderReel(); }
-  catch(e){ console.warn('grades fetch failed', e); }
-  // Light polling, not a push subscription -- picks up a grade set from
-  // another tab or device (e.g. grading from your phone on the same wifi)
-  // within a few seconds.
-  setInterval(async () => {
-    try{ grades = await fetchGrades(); renderReel(); }
-    catch(e){ /* server probably just not running yet -- keep trying */ }
-  }, 4000);
-  // A re-weigh started before a reload (or from another tab) keeps running
-  // server-side -- resume watching it instead of leaving the button idle.
+  try{ grades = await fetchGrades(); }catch(e){ console.warn('grades fetch failed', e); }
+  start();
+  // Light polling picks up a verdict from another tab or a phone on the same
+  // wifi within a few seconds; applyRemote only repaints what changed.
+  setInterval(async () => { try{ applyRemote(await fetchGrades()); }catch(e){} }, 4000);
+  // A recut started before a reload (or from another tab) keeps running on
+  // the server -- resume watching it.
   try{
     const d = await (await fetch(API + '/reweigh')).json();
-    if(d.running){
-      renderReweighShell();
-      $('#reweigh-overlay').classList.add('open');
-      $('#btn-reweigh').disabled = true;
-      pollReweigh();
-      reweighTimer = setInterval(pollReweigh, 1500);
-    }
-  }catch(e){ /* fine, just means nothing to resume */ }
+    if(d.running){ S.recut = {running: true, seg: 0, log: [], showLog: false}; renderHeader(); watchRecut(); }
+  }catch(e){}
 }
 boot();"""
+
 
 if __name__ == "__main__":
     main()
