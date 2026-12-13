@@ -91,7 +91,7 @@ The page opens on one film at a time. Every verdict is two arrow keys:
 
 | | ← against | → for | ↑ strongly for | ↓ strongly against |
 |---|---|---|---|---|
-| **← haven't seen** | a firm no (`miss_max`) | want to see (`hit_min`, watchlist) | one above `hit_min` | never |
+| **← haven't seen** | a firm no (`miss_max`) | shortlist: looks like a fit (`hit_min`) | watchlist: I mean to watch it | never |
 | **→ seen it** | didn't like (`dislike_max`) | a hit (`hit_min`) | one above `hit_min` | hated it (1) |
 
 The landings come from the profile's scale, so "for" always lands on a hit.
@@ -105,10 +105,15 @@ look-alikes (same director, shared seed paths, genres) jump to the front after
 a like or want, or drop to the back after a hate or never. That order lives
 only in the page; the next recut replaces it.
 
-Tabs: **Grade**, **Sort** (every verdict in four groups — liked, want to see,
-didn't like, not for me — split by rung; select one and move it with the
-arrows), **Watchlist** (with "watched it → rate") and **Reel** (the poster
-sheet). The header switches pool, genre and profile. **Recut** shows how many
+Unseen films you're for split two ways: the **shortlist** holds likely fits
+you haven't committed to, best model match first; the **watchlist** holds the
+ones you mean to watch. Both count as hits for tuning. Select a film in either
+list and ↑ / ↓ moves it across; "watched it → rate" turns it into a seen
+verdict. `watchlist.csv` carries a `list` column with the same split.
+
+Tabs: **Grade**, **Shortlist**, **Watchlist**, **Sort** (every verdict in five
+groups, split by rung; select one and move it with the arrows) and **Reel**
+(the poster sheet). The header switches pool, genre and profile. **Recut** shows how many
 verdicts you've given since the reel was cut and runs the whole loop in the
 background:
 

@@ -307,7 +307,7 @@ main{padding:0 max(16px,3vw) 80px}
 .ps img.ok{opacity:1;transform:none}
 
 /* ---- grade: one film at a time ---- */
-.hud{padding-top:16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:4px}
+.hud{padding-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto;gap:4px}
 .hud div{background:var(--fill);border-radius:5px;padding:6px 8px;display:grid}
 .hud b{font-weight:800;font-size:20px;line-height:1.1}
 .hud small{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -407,7 +407,7 @@ h1.t{font-weight:800;font-size:clamp(32px,4.8vw,60px);line-height:1;letter-spaci
 
 /* ---- sort ---- */
 .intro{margin:24px 0 18px;color:var(--mute);max-width:66ch}
-.cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.cols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
 .col{display:grid;align-content:start;gap:2px}
 .col h3{font-weight:800;font-size:20px;line-height:1.1;margin:0;padding:10px 0 2px;border-top:2px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline}
 .col h3 small{font-weight:500;font-size:13px;color:var(--mute)}
@@ -429,7 +429,9 @@ h1.t{font-weight:800;font-size:clamp(32px,4.8vw,60px);line-height:1;letter-spaci
 .li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .li .tt b{font-weight:700;font-size:16px;line-height:1.2;display:block}
 .li .tt em{font-style:normal;font-size:13px;color:var(--mute)}
-.li .act{display:flex;gap:6px;align-items:center}
+.li .act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.li{cursor:pointer;transition:background var(--t1)}
+.li.moved{animation:moved .5s var(--ease)}
 .pill{height:36px;padding:0 14px;border-radius:18px;background:var(--fill);font-weight:600;font-size:13px}
 .pill:hover{background:var(--ink);color:var(--bg)}
 .mini{display:flex;gap:4px}
@@ -545,6 +547,7 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
 .it b{font-family:var(--bill);text-transform:uppercase;letter-spacing:.08em;font-weight:500}
 .it.sel{background:var(--silver);color:#050505}
 .li .tt b{font:700 17px var(--title);text-transform:uppercase;letter-spacing:.04em}
+.li.sel{background:#141413;box-shadow:inset 3px 0 0 #d9dde2}
 .pill,.mini button{background:transparent;border:1px solid var(--line);font-family:var(--bill);text-transform:uppercase;letter-spacing:.12em;border-radius:2px}
 .pill:hover{background:var(--silver);color:#050505}
 .empty b{font:900 26px var(--title);text-transform:uppercase;letter-spacing:.04em}
@@ -557,6 +560,7 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
 .toast button{color:#006b37}
 
 /* ---- opening ident: letterbox, beam, chrome wordmark. Once per session; any key skips. ---- */
+#ident[hidden]{display:none}
 #ident{position:fixed;inset:0;z-index:100;background:#000;display:grid;place-items:center;overflow:hidden;cursor:pointer}
 #ident .beam{position:absolute;inset:-20%;background:conic-gradient(from 180deg at 50% 120%,transparent 0deg,rgb(255 255 255/.0) 160deg,rgb(255 255 255/.16) 178deg,rgb(255 255 255/.0) 196deg,transparent 360deg);
   animation:sweep 1.5s var(--ease) both}
@@ -583,7 +587,7 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
   .focus .cpwrap{grid-column:1/-1}
   .ghostbtn .lbl,.pick small{display:none}
   .sheet{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:20px 12px}
-  .hud{grid-template-columns:repeat(4,minmax(0,1fr))}.hud .rate{display:none}
+  .hud{grid-template-columns:repeat(5,minmax(0,1fr))}.hud .rate{display:none}
   .help .g2{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:480px){.hrow{gap:6px}.mark span{display:none}.recut .lbl{display:none}.cols{grid-template-columns:minmax(0,1fr)}}
@@ -636,8 +640,13 @@ const rt = m => m ? (m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}m`) : '';
 //         <- or ->, so up/down are free). Landing rungs come from the
 //         profile's scale, so "for" always lands on a hit.
 const tip = t => { const [a, b] = String(t || '').split(' -- '); return [a.charAt(0).toUpperCase() + a.slice(1), b || '']; };
+// Unseen "for" splits in two: at hit_min it's a likely fit you'd get to
+// (shortlist); above it you mean to watch it (watchlist). Both are hits.
+const unseenLabel = i => i < HIT ? tip(SC.interest_tips[i])
+  : i === HIT ? ['Shortlist', 'looks like a fit, no commitment']
+  : i === HIT + 1 ? ['Watchlist', 'I mean to watch this'] : ['Must see', 'top of the watchlist'];
 const LADDER = {
-  unseen: [['nv', ['Never', "don't show me things like this"]], ...[1,2,3,4,5].map(i => [i, tip(SC.interest_tips[i])])],
+  unseen: [['nv', ['Never', "don't show me things like this"]], ...[1,2,3,4,5].map(i => [i, unseenLabel(i)])],
   seen:   [1,2,3,4,5].map(i => [i, tip(SC.rating_tips[i])]),
 };
 const UP = Math.min(5, HIT + 1);
@@ -647,7 +656,8 @@ const LAND = {
 };
 const BUCKETS = [
   {k:'liked', t:'Liked', side:'seen', keys:'→ →', pos:1, land:HIT, test:g => g.status==='seen' && g.rating >= HIT},
-  {k:'want', t:'Want to see', side:'unseen', keys:'← →', pos:1, land:HIT, test:g => g.status==='unseen' && g.interest >= HIT},
+  {k:'watch', t:'Watchlist', side:'unseen', keys:'← ↑', pos:1, land:UP, test:g => g.status==='unseen' && g.interest > HIT},
+  {k:'short', t:'Shortlist', side:'unseen', keys:'← →', pos:1, land:HIT, test:g => g.status==='unseen' && g.interest === HIT},
   {k:'disliked', t:"Didn't like", side:'seen', keys:'→ ←', pos:0, land:DIS, test:g => g.status==='seen' && g.rating && g.rating < HIT},
   {k:'pass', t:'Not for me', side:'unseen', keys:'← ←', pos:0, land:MISS, test:g => g.status==='unseen' && (g.never || (g.interest && g.interest < HIT))},
 ];
@@ -676,8 +686,11 @@ const S = {
 const inGenre = f => !S.genres.size || f.genres.some(g => S.genres.has(g));
 const queue = () => S.order.map(s => BY[s]).filter(f => inGenre(f) && !done(st(f.slug)));
 const graded = () => FILMS.filter(f => done(st(f.slug)));
-const watch = () => FILMS.filter(f => { const g = st(f.slug); return g.status === 'unseen' && g.interest >= HIT; })
-  .sort((a, b) => (st(b.slug).interest - st(a.slug).interest) || ((b.score || 0) - (a.score || 0)));
+// Watchlist: unseen films you mean to watch, most wanted first.
+// Shortlist: unseen films you flagged as a likely fit, best model match first.
+const byFit = (a, b) => (st(b.slug).interest - st(a.slug).interest) || ((b.score ?? -1) - (a.score ?? -1));
+const watch = () => FILMS.filter(f => { const g = st(f.slug); return g.status === 'unseen' && g.interest > HIT; }).sort(byFit);
+const shortlist = () => FILMS.filter(f => { const g = st(f.slug); return g.status === 'unseen' && g.interest === HIT; }).sort(byFit);
 const since = () => Object.values(grades).filter(g => g.ts && g.ts > DATA.built_at).length;
 
 // ---- small renderers --------------------------------------------------------
@@ -769,7 +782,8 @@ function renderHeader(){
     rc.innerHTML = `<span class="lbl">Recut</span><span class="ct">${since()}</span>`;
   }
   rc.title = `${since()} new verdicts since this reel was cut. Recut retunes the weights, promotes seeds, re-crawls and rebuilds.`;
-  const tabs = [['grade', 'Grade', queue().length], ['sort', 'Sort', graded().length], ['watch', 'Watchlist', watch().length], ['reel', 'Reel', FILMS.filter(f => inGenre(f) && !f.triage).length]];
+  const tabs = [['grade', 'Grade', queue().length], ['short', 'Shortlist', shortlist().length], ['watch', 'Watchlist', watch().length],
+    ['sort', 'Sort', graded().length], ['reel', 'Reel', FILMS.filter(f => inGenre(f) && !f.triage).length]];
   $('#tabs').innerHTML = tabs.map(([k, l, c]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}<span>${c}</span></button>`).join('') + `<span class="bar" id="tabbar"></span>`;
   requestAnimationFrame(placeBar);
   $('#chips').innerHTML = [...S.genres].map(g => `<button class="chip" data-a="ungenre" data-g="${esc(g)}">${esc(g)}</button>`).join('');
@@ -781,7 +795,7 @@ function placeBar(){ const on = document.querySelector('#tabs button.on'), b = $
 // ---- views ------------------------------------------------------------------
 function renderMain(anim = true){
   const m = $('#main');
-  m.innerHTML = S.tab === 'sort' ? viewSort() : S.tab === 'watch' ? viewWatch() : S.tab === 'reel' ? viewReel() : viewGrade();
+  m.innerHTML = S.tab === 'sort' ? viewSort() : S.tab === 'watch' ? viewList('watch') : S.tab === 'short' ? viewList('short') : S.tab === 'reel' ? viewReel() : viewGrade();
   m.className = anim ? 'enter' : '';
   if(S.tab === 'grade') preload();
 }
@@ -857,16 +871,33 @@ function viewSort(){
   }).join('');
   return `<p class="intro">Pick a film, then <span class="kbd">↑</span> <span class="kbd">↓</span> move it a rung and <span class="kbd">←</span> <span class="kbd">→</span> move it to the next group. Seen films on the seed rungs become seeds on the next recut.</p><div class="cols">${cols}</div>`;
 }
-function viewWatch(){
-  const w = watch();
-  if(!w.length) return `<div class="list"><div class="empty"><b>Nothing on the watchlist.</b><span class="kbd">←</span> <span class="kbd">→</span> on a film you haven't seen puts it here.</div></div>`;
-  return `<div class="list">${w.map(f => {
-    const g = st(f.slug);
+function viewList(kind){
+  const items = kind === 'watch' ? watch() : shortlist();
+  const empty = kind === 'watch'
+    ? `<b>Nothing on the watchlist.</b><span class="kbd">←</span> <span class="kbd">↑</span> on a film you haven't seen and mean to watch puts it here. So does <span class="kbd">↑</span> on anything in the shortlist.`
+    : `<b>Nothing on the shortlist.</b><span class="kbd">←</span> <span class="kbd">→</span> on a film you haven't seen but that looks like a fit puts it here, best match first.`;
+  if(!items.length) return `<div class="list"><div class="empty">${empty}</div></div>`;
+  const intro = kind === 'watch'
+    ? 'Films you mean to watch, most wanted first. Select one and press ↓ to send it back to the shortlist.'
+    : 'Likely fits you haven\'t committed to, best match first. Select one and press ↑ to put it on the watchlist.';
+  return `<p class="intro">${intro}</p><div class="list">${items.map(f => {
+    const g = st(f.slug), sel = S.sel === f.slug;
     const act = S.wl === f.slug
       ? `<span class="mini">${[1,2,3,4,5].map(i => `<button data-a="watched" data-i="${i}" data-s="${esc(f.slug)}" title="${esc(label('seen', i))}">${i}</button>`).join('')}</span>`
-      : `<button class="pill" data-a="wopen" data-s="${esc(f.slug)}">Watched it</button>`;
-    return `<div class="li">${poster(f)}<span class="tt"><b>${esc(f.title)}</b><em>${esc(f.year)} · ${esc(f.dirs.join(', '))}${f.runtime ? ' · ' + rt(f.runtime) : ''} · ${esc(label('unseen', g.interest))}</em></span><span class="act">${act}</span></div>`;
+      : `${kind === 'short' ? `<button class="pill" data-a="promote" data-s="${esc(f.slug)}">↑ Watchlist</button>` : `<button class="pill" data-a="demote" data-s="${esc(f.slug)}">↓ Shortlist</button>`}<button class="pill" data-a="wopen" data-s="${esc(f.slug)}">Watched it</button>`;
+    return `<div class="li ${sel ? 'sel' : ''} ${S.moved.has(f.slug) ? 'moved' : ''}" data-a="lsel" data-s="${esc(f.slug)}">${poster(f)}<span class="tt"><b>${esc(f.title)}</b><em>${esc(f.year)} · ${esc(f.dirs.join(', '))}${f.runtime ? ' · ' + rt(f.runtime) : ''}${f.score != null ? ' · match ' + f.score.toFixed(0) : ''}${IS_MIX ? ' · ' + esc(f.pool) : ''}</em></span><span class="act">${act}</span></div>`;
   }).join('')}</div>`;
+}
+// Up/down on a selected list film: one rung along the unseen ladder, so the
+// shortlist and watchlist trade films without a trip back to Grade.
+function listNudge(d){
+  const slug = S.sel; if(!slug) return;
+  S.last = {slug, side: 'unseen'};
+  nudge(d);
+  S.moved = new Set([slug]);
+  const g = st(slug);
+  if(!(g.interest >= HIT)) toast(`${BY[slug].title} · ${label('unseen', levelOf(g))}`, true);
+  renderHeader(); renderMain(false);
 }
 
 // ---- writes -----------------------------------------------------------------
@@ -985,7 +1016,7 @@ function sortKey(k){
   if(!S.sel) return;
   const g = st(S.sel);
   if(k === 'ArrowUp' || k === 'ArrowDown'){ S.last = {slug: S.sel, side: g.status}; nudge(k === 'ArrowUp' ? 1 : -1); return; }
-  const i = BUCKETS.indexOf(bucketOf(g)), nb = BUCKETS[(i + (k === 'ArrowRight' ? 1 : -1) + 4) % 4];
+  const n = BUCKETS.length, i = BUCKETS.indexOf(bucketOf(g)), nb = BUCKETS[(i + (k === 'ArrowRight' ? 1 : -1) + n) % n];
   setGrade(S.sel, gradeFor(nb.side, nb.land), {nudge: true});
   S.moved = new Set([S.sel]); renderHeader(); renderMain(false);
 }
@@ -1034,7 +1065,7 @@ function palAll(){
   if(LOCAL) (DATA.pools.length > 1 ? [{name: 'mix'}] : []).concat(DATA.pools).forEach(p => items.push({k: 'Pool', l: p.name, run: () => go(poolUrl(DATA.profile, p.name))}));
   [...gs].forEach(g => items.push({k: 'Genre', l: g, run: () => { S.genres = new Set([g]); renderHeader(); renderMain(); }}));
   (S.profiles || []).forEach(p => items.push({k: 'Profile', l: p.name, run: () => go(poolUrl(p.name))}));
-  [['grade', 'Grade'], ['sort', 'Sort'], ['watch', 'Watchlist'], ['reel', 'Reel']].forEach(([t, l]) => items.push({k: 'Go', l, run: () => setTab(t)}));
+  [['grade', 'Grade'], ['short', 'Shortlist'], ['watch', 'Watchlist'], ['sort', 'Sort'], ['reel', 'Reel']].forEach(([t, l]) => items.push({k: 'Go', l, run: () => setTab(t)}));
   if(LOCAL) items.push({k: 'Do', l: 'Recut', run: startRecut});
   items.push({k: 'Do', l: 'Undo', run: undo});
   FILMS.forEach(f => items.push({k: 'Film', l: `${f.title} (${f.year})`, run: () => openFilm(f.slug)}));
@@ -1058,6 +1089,7 @@ function openHelp(){
   $('#help').innerHTML = `<h2>Two keys per film</h2><div class="g2">
     <div><h3><span class="kbd">←</span> Haven't seen</h3>${row('← ←', 'unseen', LAND.unseen.ArrowLeft)}${row('← →', 'unseen', LAND.unseen.ArrowRight)}${row('← ↑', 'unseen', LAND.unseen.ArrowUp)}${row('← ↓', 'unseen', 'nv')}</div>
     <div><h3><span class="kbd">→</span> Seen it</h3>${row('→ ←', 'seen', LAND.seen.ArrowLeft)}${row('→ →', 'seen', LAND.seen.ArrowRight)}${row('→ ↑', 'seen', LAND.seen.ArrowUp)}${row('→ ↓', 'seen', LAND.seen.ArrowDown)}</div></div>
+    <p><b>Shortlist or watchlist.</b> <span class="kbd">←</span><span class="kbd">→</span> means it looks like a fit and goes on the shortlist, sorted by how well it matches. <span class="kbd">←</span><span class="kbd">↑</span> means you mean to watch it and puts it on the watchlist. In either list, select a film and press <span class="kbd">↑</span> <span class="kbd">↓</span> to move it between them.</p>
     <p><b>After a verdict</b>, <span class="kbd">↑</span> <span class="kbd">↓</span> move it one rung while the next film waits. <b>Space</b> skips, <b>Z</b> or <b>Backspace</b> undoes, <b>Esc</b> cancels a half-made verdict, <b>⌘K</b> jumps anywhere.</p>
     <p><b>What it does.</b> ${esc(SC.description)} Seen films at ${tiers}★ become this pool's seeds on the next recut. Hits widen the search; dislikes and nevers push away, nevers in every pool. Want-to-see never seeds; that takes a real watch.</p>
     <p><b>Recut</b> pulls your verdicts, retunes the four channel weights (graph, theme, people, quality), promotes seeds, re-crawls letterboxd and rebuilds the reel.</p>`;
@@ -1125,6 +1157,8 @@ function act(a, el){
     case 'tile': openFilm(s); break;
     case 'sel': S.sel = S.sel === s ? null : s; S.moved = new Set(); renderMain(false); break;
     case 'wopen': S.wl = s; renderMain(false); break;
+    case 'lsel': S.sel = S.sel === s ? null : s; S.wl = null; renderMain(false); break;
+    case 'promote': case 'demote': S.sel = s; listNudge(a === 'promote' ? 1 : -1); break;
     case 'watched': { const i = +el.dataset.i; setGrade(s, gradeFor('seen', i)); S.wl = null; renderHeader(); renderMain(false); toast(`${f.title} · ${label('seen', i)}`, true); break; }
     case 'pool': closePop(); if(el.dataset.p !== DATA.pool) go(poolUrl(DATA.profile, el.dataset.p)); break;
     case 'prof': closePop(); if(el.dataset.p !== DATA.profile) go(poolUrl(el.dataset.p)); break;
@@ -1168,6 +1202,7 @@ document.addEventListener('keydown', e => {
   if(document.querySelector('.pop.open')) return;
   const arrow = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key);
   if(S.tab === 'sort'){ if(arrow && S.sel){ e.preventDefault(); sortKey(e.key); } return; }
+  if((S.tab === 'short' || S.tab === 'watch') && S.sel && (e.key === 'ArrowUp' || e.key === 'ArrowDown')){ e.preventDefault(); listNudge(e.key === 'ArrowUp' ? 1 : -1); return; }
   if(e.key === 'z' || e.key === 'Z' || e.key === 'Backspace'){ e.preventDefault(); undo(); return; }
   if(S.tab !== 'grade') return;
   if(arrow){ e.preventDefault(); key(e.key); return; }
@@ -1194,16 +1229,18 @@ function ident(){
   // click skips it; reduced-motion users never see it.
   let seen = true;
   try{ seen = sessionStorage.getItem('cinescope-ident') === '1'; sessionStorage.setItem('cinescope-ident', '1'); }catch(e){}
-  if(seen || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const el = $('#ident'); el.hidden = false;
+  const el = $('#ident');
+  if(seen || matchMedia('(prefers-reduced-motion: reduce)').matches){ el.remove(); return; }
+  el.hidden = false;
   $('#ident-sub').textContent = 'Now showing · ' + (IS_MIX ? 'every pool' : DATA.pool);
-  const kill = () => { el.remove(); removeEventListener('keydown', kill, true); };
+  const kill = () => { if(el.isConnected) el.remove(); removeEventListener('keydown', kill, true); };
   el.classList.add('gone'); el.addEventListener('animationend', e => { if(e.animationName === 'fadeout') kill(); });
   el.addEventListener('click', kill); addEventListener('keydown', kill, true);
+  setTimeout(kill, 2600); // never let it outstay its welcome, even if animations stall
 }
 function start(){
   ident();
-  try{ const t = localStorage.getItem('cinescope-tab'); if(['grade', 'sort', 'watch', 'reel'].includes(t)) S.tab = t; }catch(e){}
+  try{ const t = localStorage.getItem('cinescope-tab'); if(['grade', 'short', 'watch', 'sort', 'reel'].includes(t)) S.tab = t; }catch(e){}
   renderHeader(); renderMain();
 }
 

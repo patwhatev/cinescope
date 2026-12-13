@@ -128,7 +128,9 @@ def main():
     print("  seen+rated %d · unseen interest %d · never %d · untriaged old grade %d"
           % tuple(kinds.get(k, 0) for k in ("rating", "interest", "never", "legacy")))
 
-    # Watchlist: profile-wide, unseen at hit_min+, most wanted first.
+    # Watchlist: profile-wide, unseen at hit_min+, most wanted first. Above
+    # hit_min you mean to watch it ("watchlist"); at hit_min it's a likely fit
+    # you haven't committed to ("shortlist"). The page splits them the same way.
     watch = []
     for slug, r in rows.items():
         v = common.verdict(r, sc)
@@ -139,10 +141,11 @@ def main():
     watch.sort(key=lambda x: (-x[0], x[2]))
     with open(P.watchlist, "w", encoding="utf-8", newline="") as fh:
         wr = csv.writer(fh)
-        wr.writerow(["interest", "title", "year", "pool", "slug", "letterboxd"])
+        wr.writerow(["interest", "title", "year", "pool", "slug", "letterboxd", "list"])
         for interest, slug, title, year, pool in watch:
             wr.writerow([int(interest), title, year, pool, slug,
-                         "https://letterboxd.com/film/%s/" % slug])
+                         "https://letterboxd.com/film/%s/" % slug,
+                         "watchlist" if interest > sc["hit_min"] else "shortlist"])
     print("wrote %s (%d films)" % (P.watchlist, len(watch)))
 
 
