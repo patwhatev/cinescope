@@ -43,7 +43,8 @@ def merge_dump(docs):
             "INSERT OR REPLACE INTO grades(%s) VALUES (%s)"
             % (", ".join(common.GRADE_DB_COLUMNS), ", ".join("?" * len(common.GRADE_DB_COLUMNS))),
             [r.get("slug"), r.get("title"), r.get("grade"), r.get("status"), r.get("rating"),
-             r.get("interest"), 1 if r.get("never") else 0, r.get("pool"), r.get("ts")])
+             r.get("interest"), 1 if r.get("never") else 0, r.get("pool"), r.get("ts"),
+             r.get("src"), r.get("ms"), 1 if r.get("explore") else 0])
     conn.commit()
     conn.close()
 
@@ -95,6 +96,8 @@ def main():
             "rating": cell(r.get("rating")), "interest": cell(r.get("interest")),
             "never": "y" if r.get("never") else "",
             "pool": P.pool,
+            "src": cell(r.get("src")), "ms": cell(r.get("ms")),
+            "explore": "y" if r.get("explore") else "",
             "note": old_row.get("note", ""),
         }
     # Ungraded rows report.py wrote (the current top slice) stay, so the

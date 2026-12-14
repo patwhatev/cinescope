@@ -76,7 +76,8 @@ def cmd_new(args):
           "  python3 pipeline/profiles.py --profile %s seed %s \"Some Film|1999\"\n"
           "or import from letterboxd:\n"
           "  python3 pipeline/import_letterboxd.py <letterboxd-user> --profile %s\n"
-          "then:  ./run.sh %s" % (args.name, args.name, args.pool, args.name, args.name))
+          "then:  ./run.sh %s && ./serve.sh   (the page opens with a short tour)"
+          % (args.name, args.name, args.pool, args.name, args.name))
 
 
 def cmd_list(args):

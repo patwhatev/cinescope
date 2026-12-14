@@ -55,7 +55,10 @@ def popnorm(count):
 
 def main():
     films = common.load_films()
-    seedlist = common.read_seeds(P.seeds)
+    # benchmark.py holds some seeds/verdicts out (CINESCOPE_HOLDOUT) to see
+    # whether the rest of the pool finds them again.
+    hold = common._holdout()
+    seedlist = [(s, w) for s, w in common.read_seeds(P.seeds) if s not in hold]
     if not seedlist:
         sys.exit("pool %r has no seeds yet -- add some to %s" % (P.pool, P.seeds))
     wmap = dict(seedlist)
@@ -65,7 +68,7 @@ def main():
     rows_db = common.read_db_grades(P.profile)
     assignment = pools.assign(P.profile, rows_db, films)
     done = {s for s, r in rows_db.items()
-            if common.verdict(r) or common._seen(r.get("status"))}
+            if (common.verdict(r) or common._seen(r.get("status"))) and s not in hold}
     pos_anchor, neg_anchor, neg_home = common.anchors(P.pool, P.profile, assignment)
     pos_anchor = {s: w for s, w in pos_anchor.items() if s in films and s not in seedset
                   and not films[s].get("dead")}

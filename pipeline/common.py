@@ -118,7 +118,10 @@ class Paths:
         self.keepers = os.path.join(self.profile_dir, "KEEPERS.md")
         self.mix_html = os.path.join(self.profile_dir, "dailies.html")
         self.seeds = os.path.join(self.pool_dir, "seeds.txt")
-        self.scores = os.path.join(self.pool_dir, "scores.json")
+        # benchmark.py scores into a scratch file so a held-out run never
+        # touches the real reel.
+        self.scores = os.environ.get("CINESCOPE_SCORES_OUT") or os.path.join(self.pool_dir, "scores.json")
+        self.history = os.path.join(self.pool_dir, "history.jsonl")
         self.people = os.path.join(self.pool_dir, "people.json")
         self.grades_csv = os.path.join(self.pool_dir, "grades.csv")
         self.dailies = os.path.join(self.pool_dir, "dailies.html")
@@ -160,6 +163,8 @@ def config(pool=None, profile=None):
     pool = pool or os.environ.get("CINESCOPE_POOL") or None
     if pool and pool != MIX:
         cfg = _merge(cfg, ((prof.get("pools") or {}).get(pool) or {}).get("settings"))
+    if os.environ.get("CINESCOPE_WEIGHTS"):  # benchmark.py --weights, one run only
+        cfg = _merge(cfg, {"weights": json.loads(os.environ["CINESCOPE_WEIGHTS"])})
     return cfg
 
 
@@ -311,7 +316,46 @@ def select_for_reel(films_sorted, top, cfg=None):
         for d in dirs:
             seen_dir[d] += 1
         fresh.append(f)
+    fresh = _wildcards(fresh, pending, top, cfg)
     return (fresh + overflow + pending + reviewed)[:top]
+
+
+def _wildcards(fresh, pending, top, cfg):
+    """Swap a share of the fresh slots (`explore_share`, default 10%) for
+    wildcards: films ranked just past the reel's cut, picked for genres the
+    reel under-represents. Without them the model only ever hears about
+    films it already believes in, so a channel it under-weights can't earn
+    its way back. Placed every ~10th slot and flagged `explore` so the page
+    can hide the score (no anchoring) and tune.py can grade the model on
+    them separately. Deterministic: build_ui.py and fetch_posters.py must
+    pick the same films. `pending` is what select_for_reel left over."""
+    share = cfg.get("explore_share", 0.1)
+    k = int(round(len(fresh) * share)) if share else 0
+    pool = [f for f in pending[:max(40, top * 3)] if not f.get("explore")]
+    if k <= 0 or not pool or len(fresh) < 10:
+        return fresh
+    have = collections.Counter(g for f in fresh for g in (f.get("genres") or []))
+    picks = []
+    for _ in range(min(k, len(pool))):
+        def novelty(f):
+            gs = f.get("genres") or []
+            rare = sum(1.0 / (1 + have[g]) for g in gs) / (len(gs) or 1)
+            return rare + 0.002 * f["score"]
+        f = max(pool, key=novelty)
+        pool.remove(f)
+        pending.remove(f)
+        for g in f.get("genres") or []:
+            have[g] += 1
+        picks.append(f)
+    # Make room by dropping the lowest fresh films back into the pending tail.
+    keep = fresh[:len(fresh) - len(picks)]
+    for f in fresh[len(keep):]:
+        pending.insert(0, f)
+    out = list(keep)
+    for i, f in enumerate(picks):
+        f["explore"] = True
+        out.insert(min(len(out), 6 + i * 10), f)
+    return out
 
 
 # ---- rating scales -----------------------------------------------------------
@@ -374,7 +418,8 @@ def scale(cfg=None):
 
 
 GRADE_COLS = ["rank", "slug", "title", "year", "score", "g", "t", "p", "q",
-              "grade", "seen", "rating", "interest", "never", "pool", "note"]
+              "grade", "seen", "rating", "interest", "never", "pool", "src", "ms",
+              "explore", "note"]
 
 # `never` is not "a 1": it's "this is offensive / plain bad, don't show me
 # things like this". It sits below the scale, outweighs a seen rating, and
@@ -457,8 +502,14 @@ def is_miss(v, sc=None):
 # the pool whose reel the verdict was given in (null for imports); pools.py
 # assigns untagged rows to their nearest pool.
 
+# Provenance, written by the page and read only by tune.py's diagnostics:
+#   src      how the verdict was given -- fast (two keys), strong (key 2 was
+#            up/down), nudge (refined a rung afterwards), pass (Space), list,
+#            sort, pick (from model picks), import
+#   ms       milliseconds the card was on screen before the verdict
+#   explore  1 if the film was a wildcard slot (see select_for_reel)
 GRADE_DB_COLUMNS = ["slug", "title", "grade", "status", "rating", "interest",
-                    "never", "pool", "ts"]
+                    "never", "pool", "ts", "src", "ms", "explore"]
 
 
 def grades_db(profile=None):
@@ -471,7 +522,8 @@ def grades_db(profile=None):
     )""")
     cols = {row[1] for row in conn.execute("PRAGMA table_info(grades)")}
     for col, typ in (("status", "TEXT"), ("rating", "INTEGER"), ("interest", "INTEGER"),
-                     ("never", "INTEGER"), ("pool", "TEXT")):
+                     ("never", "INTEGER"), ("pool", "TEXT"), ("src", "TEXT"),
+                     ("ms", "INTEGER"), ("explore", "INTEGER")):
         if col not in cols:
             conn.execute("ALTER TABLE grades ADD COLUMN %s %s" % (col, typ))
     conn.commit()

@@ -37,6 +37,13 @@ PIPELINE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON = sys.executable
 
 
+def _int(v, lo, hi):
+    try:
+        return max(lo, min(hi, int(v)))
+    except (TypeError, ValueError):
+        return None
+
+
 def valid_profile(name):
     return bool(common.NAME_RE.match(name or "")) and name in common.list_profiles()
 
@@ -271,6 +278,9 @@ class Handler(BaseHTTPRequestHandler):
                 "never": 1 if body.get("never") else 0,
                 "pool": pool if valid_pool(profile, pool) else None,
                 "ts": int(time.time() * 1000),
+                "src": str(body.get("src") or "")[:16] or None,
+                "ms": _int(body.get("ms"), 0, 3600000),
+                "explore": 1 if body.get("explore") else 0,
             }
             cols = common.GRADE_DB_COLUMNS
             conn = common.grades_db(profile)

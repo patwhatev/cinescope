@@ -5,11 +5,23 @@ film's enjoyment rating and a `never` count at full weight, an unseen film's
 want-to-see interest at the weight the profile's scale gives it, an
 untriaged old grade at full weight. Then:  python3 pipeline/tune.py [--apply]
 
-Reports precision@k, per-channel discrimination, score calibration, and a
-proposed reweighting. --apply writes the new weights into this pool's
-settings in profile.json -- but only once the pool has `tune.min_rows`
-graded films with channel snapshots; below that the pool keeps inheriting
-the profile / default weights rather than chasing noise.
+Reports precision@k, per-channel discrimination (overall and split by
+verdict kind), score calibration, and a proposed reweighting from two
+fitters: the original correlation nudge ("pearson") and a weighted logistic
+regression on hit / not-hit ("logistic").
+
+Backtest gate: verdicts are split by time -- the newest `tune.holdout_share`
+are hidden, each fitter is trained on the rest, and every weight set
+(current, pearson, logistic) is scored by AUC on the hidden verdicts (seen
+ratings only when there are enough: they're the clean labels). `tune.method`
+"auto" applies whichever fitter wins; --apply refuses weights that do worse
+than the current ones by more than `tune.gate_tolerance`. It also refuses
+below `tune.min_rows` graded films with channel snapshots.
+
+Each --apply run appends a line to the pool's history.jsonl, and the report
+ends with the trend across recuts. Diagnostics for the grading page's
+provenance (how fast each verdict was, whether it was nudged afterwards,
+wildcard slots) print when the verdicts carry it.
 """
 import collections
 import csv
@@ -110,6 +122,183 @@ def crowd_agreement(all_rows, films):
         print("  verdict: the crowd tracks your taste (rho %.2f) — a quality boost / floor is worth a holdout test" % rho)
 
 
+def auc(scores, labels):
+    """Probability a random hit outscores a random miss (Mann-Whitney)."""
+    pos = [s for s, y in zip(scores, labels) if y]
+    neg = [s for s, y in zip(scores, labels) if not y]
+    if not pos or not neg:
+        return None
+    r = ranks(list(scores))
+    rp = sum(ri for ri, y in zip(r, labels) if y)
+    return (rp - len(pos) * (len(pos) - 1) / 2.0) / (len(pos) * len(neg))
+
+
+def lin(w, ch):
+    return sum(w[NAMES[c]] * ch[c] for c in CH)
+
+
+def norm(w):
+    tot = sum(w.values()) or 1.0
+    return {k: round(v / tot, 3) for k, v in w.items()}
+
+
+def fit_pearson(rows, old, lam):
+    """The original nudge: each weight moves by its channel's weighted
+    correlation with the 0-5 verdict value."""
+    ws = [r["weight"] for r in rows]
+    vals = [r["val"] for r in rows]
+    out = {}
+    for c in CH:
+        rc = pearson([r["channels"][c] for r in rows], vals, ws)
+        out[NAMES[c]] = max(0.02, old[NAMES[c]] * (1 + lam * rc))
+    return norm(out)
+
+
+def fit_logistic(rows, old, hit_min, iters=600, lr=0.4, l2=0.05):
+    """Weighted logistic regression of hit (value >= hit_min) on the four
+    channels. Learns how much each channel *separates* hits from misses
+    rather than how much it co-moves with a 0-5 number -- so a "never" (0)
+    and a "no" (1) count the same, and the strength of a verdict only
+    enters through its training weight. Coefficients are clipped at a floor
+    and blended halfway with the current weights so one recut can't swing
+    the mix wholesale."""
+    if not rows:
+        return dict(old)
+    xs = [[r["channels"][c] for c in CH] for r in rows]
+    ys = [1.0 if r["val"] >= hit_min else 0.0 for r in rows]
+    ws = [r["weight"] for r in rows]
+    tw = sum(ws)
+    mu = [sum(w * x[j] for w, x in zip(ws, xs)) / tw for j in range(4)]
+    sd = [math.sqrt(sum(w * (x[j] - mu[j]) ** 2 for w, x in zip(ws, xs)) / tw) or 1.0
+          for j in range(4)]
+    zs = [[(x[j] - mu[j]) / sd[j] for j in range(4)] for x in xs]
+    b, b0 = [0.0] * 4, 0.0
+    for _ in range(iters):
+        g, g0 = [0.0] * 4, 0.0
+        for z, y, w in zip(zs, ys, ws):
+            t = b0 + sum(bj * zj for bj, zj in zip(b, z))
+            p = 1.0 / (1.0 + math.exp(-max(-30, min(30, t))))
+            e = w * (p - y)
+            g0 += e
+            for j in range(4):
+                g[j] += e * z[j]
+        b0 -= lr * g0 / tw
+        b = [bj - lr * (gj / tw + l2 * bj) for bj, gj in zip(b, g)]
+    # Back to raw-channel scale: a coefficient on a standardised channel
+    # divided by its spread is that channel's weight on the raw value.
+    raw = {NAMES[c]: max(0.0, b[j] / sd[j]) for j, c in enumerate(CH)}
+    if not any(raw.values()):
+        return dict(old)
+    raw = norm(raw)
+    return norm({k: max(0.02, 0.5 * old[k] + 0.5 * raw[k]) for k in old})
+
+
+def backtest(rows, old, cfg, hit_min):
+    """Time-split holdout: fit on the older verdicts, score the newest."""
+    t = cfg.get("tune", {})
+    share = t.get("holdout_share", 0.25)
+    srt = sorted(rows, key=lambda r: r["ts"] or 0)
+    n_test = int(len(srt) * share)
+    if n_test < 15 or len(srt) - n_test < 15:
+        return None
+    train, test = srt[:-n_test], srt[-n_test:]
+    seen = [r for r in test if r["kind"] == "rating"]
+    ys_seen = [r["val"] >= hit_min for r in seen]
+    use_seen = len(seen) >= 12 and 0 < sum(ys_seen) < len(seen)
+    evalset = seen if use_seen else test
+    labels = [r["val"] >= hit_min for r in evalset]
+    cands = {
+        "current": dict(old),
+        "pearson": fit_pearson(train, old, t.get("learning_rate", 0.6)),
+        "logistic": fit_logistic(train, old, hit_min),
+    }
+    out = {"n_train": len(train), "n_test": len(evalset),
+           "labels": "seen ratings" if use_seen else "all verdicts", "auc": {}, "p_top": {}}
+    k = max(5, len(evalset) // 5)
+    for name, w in cands.items():
+        sc = [lin(w, r["channels"]) for r in evalset]
+        out["auc"][name] = auc(sc, labels)
+        top = sorted(zip(sc, labels), key=lambda x: -x[0])[:k]
+        out["p_top"][name] = sum(y for _, y in top) / float(len(top))
+    out["k"] = k
+    return out
+
+
+def provenance(all_rows):
+    """How verdicts were given, from the page's src/ms/explore columns."""
+    rows = [r for r in all_rows if r.get("src") or r.get("ms") or r.get("explore")]
+    if not rows:
+        return
+    print("-- how you graded (page provenance) " + "-" * 29)
+    by = collections.Counter(r.get("src") or "?" for r in rows)
+    print("  " + " · ".join("%s %d" % kv for kv in by.most_common()))
+    timed = sorted(r["ms"] for r in rows if r.get("ms"))
+    if timed:
+        med = timed[len(timed) // 2]
+        print("  median time on card %.1fs  (n=%d)" % (med / 1000.0, len(timed)))
+        seen = [r for r in rows if r["kind"] == "rating" and r.get("ms")]
+        if len(seen) >= 10:
+            fast = [r for r in seen if r["ms"] <= med]
+            slow = [r for r in seen if r["ms"] > med]
+            hr = lambda xs: 100.0 * sum(r["val"] >= SC["hit_min"] for r in xs) / max(1, len(xs))
+            print("  seen hit rate: quick calls %.0f%% (n=%d) · slow calls %.0f%% (n=%d)"
+                  % (hr(fast), len(fast), hr(slow), len(slow)))
+    nudged = by.get("nudge", 0)
+    if nudged:
+        print("  %d verdicts were refined a rung after the fact (%.0f%%) — "
+              "a high share means the first two keys land in the wrong place"
+              % (nudged, 100.0 * nudged / len(rows)))
+    wild = [r for r in all_rows if r.get("explore")]
+    if wild:
+        rest = [r for r in all_rows if not r.get("explore") and r.get("src")]
+        hr = lambda xs: 100.0 * sum(r["val"] >= SC["hit_min"] for r in xs) / max(1, len(xs))
+        print("  wildcards: %d graded, hit rate %.0f%% vs %.0f%% for the model's own picks"
+              % (len(wild), hr(wild), hr(rest)))
+        print("    (wildcards near the model's hit rate = the reel's cut is too narrow)")
+    print()
+
+
+def history(entry=None):
+    if entry:
+        with open(P.history, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    if not os.path.exists(P.history):
+        return
+    with open(P.history, encoding="utf-8") as fh:
+        hist = [json.loads(ln) for ln in fh if ln.strip()]
+    if len(hist) < 1:
+        return
+    print("-- trend across recuts " + "-" * 42)
+    print("  %-10s %5s %7s %6s %7s %7s  %s" % ("date", "n", "seenhit", "p@20", "auc", "auc'", "applied"))
+    import datetime
+    for h in hist[-10:]:
+        d = datetime.datetime.fromtimestamp(h["ts"] / 1000.0).strftime("%Y-%m-%d")
+        f = lambda v, pct=False: "—" if v is None else ("%.0f%%" % (100 * v) if pct else "%.3f" % v)
+        print("  %-10s %5d %7s %6s %7s %7s  %s" % (
+            d, h["n"], f(h.get("seen_hit"), True), f(h.get("p20"), True),
+            f(h.get("auc_current")), f(h.get("auc_chosen")), h.get("applied") or "no"))
+    print()
+
+
+def by_kind(rows):
+    """Channel correlation split by verdict kind: what predicts enjoyment of
+    films you've seen can differ from what predicts wanting to see one."""
+    groups = (("seen ratings", [r for r in rows if r["kind"] in ("rating", "legacy")]),
+              ("unseen interest", [r for r in rows if r["kind"] == "interest"]),
+              ("unseen incl. never", [r for r in rows if r["kind"] in ("interest", "never")]))
+    print("-- discrimination by verdict kind " + "-" * 31)
+    print("  %-20s %5s  %s" % ("", "n", "  ".join("%7s" % NAMES[c] for c in CH)))
+    for name, sub in groups:
+        if len(sub) < 8:
+            continue
+        vals = [r["val"] for r in sub]
+        print("  %-20s %5d  %s" % (name, len(sub), "  ".join(
+            "%+7.3f" % pearson([r["channels"][c] for r in sub], vals) for c in CH)))
+    print("  (a channel that predicts interest but not seen ratings is echoing what the"
+          " card shows, not your taste)")
+    print()
+
+
 def main():
     gpath = P.grades_csv
     if not os.path.exists(gpath) or not os.path.exists(P.scores):
@@ -131,6 +320,7 @@ def main():
     # requiring a live byslug match here used to silently exclude exactly
     # the films you rated highest from "graded", "hit rate", even "seen +
     # rated" below. Those stats only need the verdict itself.
+    db = common.read_db_grades(P.profile)
     all_rows = []
     with open(gpath, encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
@@ -149,7 +339,10 @@ def main():
             if score is None and f:
                 score = f["score"]
             rank = int(r["rank"] or 0)
-            all_rows.append({"rank": rank, "slug": r["slug"], "title": r["title"],
+            d = db.get(r["slug"]) or {}
+            all_rows.append({"ts": d.get("ts"), "src": d.get("src") or r.get("src"),
+                             "ms": d.get("ms") or fnum(r.get("ms")),
+                             "explore": bool(d.get("explore") or common._flag(r.get("explore"))),"rank": rank, "slug": r["slug"], "title": r["title"],
                              "val": v[1], "score": score, "channels": channels,
                              "kind": v[0], "weight": v[2], "dirs": dirs,
                              "has_channels": not any(channels[c] is None for c in CH)})
@@ -229,19 +422,37 @@ def main():
                      min(r["score"] for r in sub), max(r["score"] for r in sub)))
     print()
 
+    by_kind(rows)
+
     cfg = common.config(P.pool)
     old = cfg["weights"]
-    lam = cfg.get("tune", {}).get("learning_rate", 0.6)
-    prop = {}
-    for c in CH:
-        prop[NAMES[c]] = max(0.02, old[NAMES[c]] * (1 + lam * corrs[c]))
-    tot = sum(prop.values())
-    prop = {k: round(v / tot, 3) for k, v in prop.items()}
-    print("-- proposed weights " + "-" * 45)
+    tcfg = cfg.get("tune", {})
+    lam = tcfg.get("learning_rate", 0.6)
+    method = tcfg.get("method", "auto")
+    bt = backtest(rows, old, cfg, SC["hit_min"])
+    print("-- backtest (fit on older verdicts, score the newest) " + "-" * 12)
+    if bt is None:
+        print("  too few verdicts with channels for a holdout yet — the gate is open")
+    else:
+        print("  trained on %d, tested on the newest %d (%s)" % (bt["n_train"], bt["n_test"], bt["labels"]))
+        for name in ("current", "pearson", "logistic"):
+            a = bt["auc"][name]
+            print("  %-9s AUC %s   hit rate in top %d  %.0f%%" % (
+                name, "—" if a is None else "%.3f" % a, bt["k"], 100 * bt["p_top"][name]))
+    print()
+
+    if method == "auto" and bt and all(bt["auc"][m] is not None for m in ("pearson", "logistic")):
+        method = max(("pearson", "logistic"), key=lambda m: bt["auc"][m])
+    elif method == "auto":
+        method = "pearson"
+    prop = (fit_logistic(rows, old, SC["hit_min"]) if method == "logistic"
+            else fit_pearson(rows, old, lam))
+    print("-- proposed weights (%s) " % method + "-" * (40 - len(method)))
     for k in old:
         arrow = "->" if abs(prop[k] - old[k]) > 0.005 else "  "
         print("  %-8s %.3f %s %.3f" % (k, old[k], arrow, prop[k]))
     print()
+    provenance(all_rows)
 
     print("-- worst misses (retune targets) " + "-" * 32)
     for r in sorted(rows, key=lambda x: (x["val"], -x["score"]))[:6]:
@@ -272,15 +483,41 @@ def main():
     print()
     crowd_agreement(all_rows, dirnames)
 
+    gate = None
+    if bt and bt["auc"]["current"] is not None and bt["auc"].get(method) is not None:
+        tol = tcfg.get("gate_tolerance", 0.01)
+        if bt["auc"][method] < bt["auc"]["current"] - tol:
+            gate = ("the %s fit scored AUC %.3f on the newest verdicts vs %.3f for the "
+                    "current weights" % (method, bt["auc"][method], bt["auc"]["current"]))
+
+    applied = None
     if "--apply" in sys.argv:
-        need = cfg.get("tune", {}).get("min_rows", 30)
+        need = tcfg.get("min_rows", 30)
         if len(rows) < need:
             print("\nnot applying: %d graded films with channel snapshots, need %d before "
                   "this pool gets its own weights" % (len(rows), need))
+        elif gate:
+            print("\nnot applying: backtest gate — %s" % gate)
         else:
             common.set_pool_setting("weights", prop, P.pool, P.profile)
-            print("\napplied new weights to pool %r in %s/profile.json"
-                  % (P.pool, P.profile_dir))
+            applied = method
+            print("\napplied %s weights to pool %r in %s/profile.json"
+                  % (method, P.pool, P.profile_dir))
+        seen_rows = [r for r in all_rows if r["kind"] == "rating"]
+        top20 = [r for r in all_rows if r["rank"] and r["rank"] <= 20]
+        print()
+        history({
+            "ts": int(__import__("time").time() * 1000), "n": graded,
+            "seen_hit": (sum(r["val"] >= SC["hit_min"] for r in seen_rows) / float(len(seen_rows))
+                         if seen_rows else None),
+            "p20": (sum(r["val"] >= SC["hit_min"] for r in top20) / float(len(top20))
+                    if top20 else None),
+            "auc_current": bt["auc"]["current"] if bt else None,
+            "auc_chosen": bt["auc"].get(method) if bt else None,
+            "method": method, "weights": prop if applied else old, "applied": applied,
+        })
+    else:
+        history()
 
 
 if __name__ == "__main__":

@@ -51,7 +51,11 @@
   },
   "tune": {
     "min_rows": 30,
-    "learning_rate": 0.6
+    "learning_rate": 0.6,
+    "method": "auto",
+    "holdout_share": 0.25,
+    "gate_tolerance": 0.01
   },
+  "explore_share": 0.1,
   "reel_size": 80
 }
