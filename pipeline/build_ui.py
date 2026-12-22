@@ -20,6 +20,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
+import fetch_posters
 import pools
 
 ITER = os.environ.get("ITER", "")
@@ -28,7 +29,10 @@ MODE = os.environ.get("MODE", "local")
 
 def card(f, pool, poster_dir, triage=False):
     c = f["channels"]
-    has_poster = os.path.exists(os.path.join(poster_dir, f["slug"] + ".jpg"))
+    # Locally, serve.py fetches an uncached poster on request, so a known
+    # image URL is enough; a static build can only point at files on disk.
+    has_poster = os.path.exists(os.path.join(poster_dir, f["slug"] + ".jpg")) \
+        or (MODE == "local" and bool(f.get("poster")))
     prefix = "/posters/" if MODE == "local" else "posters/"
     return {
         "slug": f["slug"], "title": f["title"], "year": f["year"], "pool": pool,
@@ -55,7 +59,7 @@ def pool_cards(P, recs, rows, assignment, poster_dir, top, with_triage=True):
     # Fresh candidates lead; anything already graded keeps a trailing slot so
     # it's still visible (dimmed, stamped) if you want to revisit a call.
     selected = common.select_for_reel(S["films"], top, cfg)
-    out = [card(f, P.pool, poster_dir) for f in selected]
+    triage = []
     if with_triage:
         # Graded films of this pool the reel doesn't carry -- promoted seeds,
         # films that fell out of the top slice -- trail at the end so they can
@@ -66,7 +70,16 @@ def pool_cards(P, recs, rows, assignment, poster_dir, top, with_triage=True):
                                         assignment):
             f = byslug.get(slug) or (unscored(recs[slug]) if slug in recs else None)
             if f:
-                out.append(card(f, P.pool, poster_dir, triage=True))
+                triage.append(f)
+    # Every card gets its poster: the reel shifts between recuts (wildcards,
+    # films pulled up by grading), so don't rely on the recut's fetch step.
+    # POSTERS=0 skips the network (offline builds).
+    if os.environ.get("POSTERS") != "0":
+        got, _, miss = fetch_posters.ensure([f["slug"] for f in selected + triage], recs)
+        if got or miss:
+            print("%s: posters %d downloaded, %d unavailable" % (P.pool, got, miss))
+    out = [card(f, P.pool, poster_dir) for f in selected]
+    out += [card(f, P.pool, poster_dir, triage=True) for f in triage]
     return S, out
 
 
@@ -167,6 +180,7 @@ def unscored(rec):
         "via_seeds": [], "shared_tokens": [], "via_people": [],
         "imdb": rec.get("imdb"), "tmdb": rec.get("tmdb"),
         "synopsis": rec.get("synopsis"), "runtime": rec.get("runtime"),
+        "poster": rec.get("poster"),
     }
 
 

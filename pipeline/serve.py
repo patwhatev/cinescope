@@ -37,6 +37,22 @@ PIPELINE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON = sys.executable
 
 
+_films, _films_lock = None, threading.Lock()
+
+
+def poster_fallback(slug):
+    """Last resort for a poster the build didn't cache: look up its image
+    URL in films.jsonl and fetch it now. films.jsonl is loaded once and
+    reloaded only when a slug isn't in it (a crawl added films since)."""
+    global _films
+    import fetch_posters
+    with _films_lock:
+        if _films is None or slug not in _films:
+            _films = common.load_films()
+        url = (_films.get(slug) or {}).get("poster")
+    fetch_posters.fetch(slug, url, timeout=10)
+
+
 def _int(v, lo, hi):
     try:
         return max(lo, min(hi, int(v)))
@@ -222,6 +238,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if parts[0] == "posters" and len(parts) == 2:
             safe = os.path.basename(parts[1])  # no path traversal
+            if safe.endswith(".jpg") and not os.path.isfile(os.path.join(POSTERS, safe)):
+                poster_fallback(safe[:-4])
             return self._file(os.path.join(POSTERS, safe), "image/jpeg")
 
         if parts[0] == "p" and len(parts) in (2, 3):
