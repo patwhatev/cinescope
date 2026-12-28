@@ -1,0 +1,641 @@
+[
+{
+"slug": "superbad",
+"title": "Superbad",
+"year": "2007",
+"dirs": [
+"Greg Mottola"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/7/7/7/6/47776-superbad-0-600-0-900-crop.jpg?v=b43686efcb",
+"genres": [
+"Comedy"
+]
+},
+{
+"slug": "paddington-2",
+"title": "Paddington 2",
+"year": "2017",
+"dirs": [
+"Paul King"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/ij/ub/so/m3/zuXMvSQq9F7H29qzuUm0qyUqw6m-0-600-0-900-crop.jpg?v=a53cafc017",
+"genres": [
+"Comedy",
+"Family",
+"Adventure"
+]
+},
+{
+"slug": "spirited-away",
+"title": "Spirited Away",
+"year": "2001",
+"dirs": [
+"Hayao Miyazaki"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/9/2/1/51921-spirited-away-0-600-0-900-crop.jpg?v=a3ad463c55",
+"genres": [
+"Family",
+"Fantasy",
+"Animation"
+]
+},
+{
+"slug": "alien",
+"title": "Alien",
+"year": "1979",
+"dirs": [
+"Ridley Scott"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/8v/f1/qw/aa/bg7K6VtUG7Ew70gQj6SSroD5d4R-0-600-0-900-crop.jpg?v=a932f9e98e",
+"genres": [
+"Horror",
+"Science Fiction"
+]
+},
+{
+"slug": "the-princess-bride",
+"title": "The Princess Bride",
+"year": "1987",
+"dirs": [
+"Rob Reiner"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/hk/2u/bd/9p/gpxjoE0yvRwIhFEJgNArtKtaN7S-0-600-0-900-crop.jpg?v=544eada136",
+"genres": [
+"Adventure",
+"Fantasy",
+"Comedy",
+"Romance"
+]
+},
+{
+"slug": "parasite-2019",
+"title": "Parasite",
+"year": "2019",
+"dirs": [
+"Bong Joon Ho"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/2/6/4/0/6/426406-parasite-0-600-0-900-crop.jpg?v=8f5653f710",
+"genres": [
+"Thriller",
+"Comedy",
+"Drama"
+]
+},
+{
+"slug": "when-harry-met-sally",
+"title": "When Harry Met Sally...",
+"year": "1989",
+"dirs": [
+"Rob Reiner"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/4/8/5/51485-when-harry-met-sally--0-600-0-900-crop.jpg?v=2f277e2fe7",
+"genres": [
+"Drama",
+"Romance",
+"Comedy"
+]
+},
+{
+"slug": "mad-max-fury-road",
+"title": "Mad Max: Fury Road",
+"year": "2015",
+"dirs": [
+"George Miller"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/6/2/7/8/0/62780-mad-max-fury-road-0-600-0-900-crop.jpg?v=37c5424b1f",
+"genres": [
+"Science Fiction",
+"Adventure",
+"Action"
+]
+},
+{
+"slug": "get-out-2017",
+"title": "Get Out",
+"year": "2017",
+"dirs": [
+"Jordan Peele"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/3/5/3/1/1/7/353117-get-out-0-600-0-900-crop.jpg?v=136acec030",
+"genres": [
+"Horror",
+"Mystery",
+"Thriller"
+]
+},
+{
+"slug": "before-sunrise",
+"title": "Before Sunrise",
+"year": "1995",
+"dirs": [
+"Richard Linklater"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/9/7/4/51974-before-sunrise-0-600-0-900-crop.jpg?v=006e8fedea",
+"genres": [
+"Romance",
+"Drama"
+]
+},
+{
+"slug": "heat-1995",
+"title": "Heat",
+"year": "1995",
+"dirs": [
+"Michael Mann"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/9/9/4/51994-heat-0-600-0-900-crop.jpg?v=54dce97dc6",
+"genres": [
+"Crime",
+"Action",
+"Drama"
+]
+},
+{
+"slug": "the-thing",
+"title": "The Thing",
+"year": "1982",
+"dirs": [
+"John Carpenter"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/t3/qn/vs/p5/s5fH3GqFcHbi2F0NSBSh4KRNTc0-0-600-0-900-crop.jpg?v=01880125bb",
+"genres": [
+"Mystery",
+"Science Fiction",
+"Horror"
+]
+},
+{
+"slug": "clueless",
+"title": "Clueless",
+"year": "1995",
+"dirs": [
+"Amy Heckerling"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/fn/rr/3z/h7/i8gEHh2sszB6YWLC0jl559sxAeN-0-600-0-900-crop.jpg?v=593192fedf",
+"genres": [
+"Comedy",
+"Romance"
+]
+},
+{
+"slug": "in-the-mood-for-love",
+"title": "In the Mood for Love",
+"year": "2000",
+"dirs": [
+"Wong Kar-Wai"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/g1/7l/2j/qk/tSRdvZY1waXrTeMqeLBmq9IRs08-0-600-0-900-crop.jpg?v=938633fc19",
+"genres": [
+"Romance",
+"Drama"
+]
+},
+{
+"slug": "knives-out-2019",
+"title": "Knives Out",
+"year": "2019",
+"dirs": [
+"Rian Johnson"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/7/5/3/7/0/475370-knives-out-0-600-0-900-crop.jpg?v=7da76d742c",
+"genres": [
+"Mystery",
+"Comedy",
+"Crime"
+]
+},
+{
+"slug": "hot-fuzz",
+"title": "Hot Fuzz",
+"year": "2007",
+"dirs": [
+"Edgar Wright"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/xe/2y/e6/gy/4XLSKzQcE4lIgJgd71Y8UhAhxqQ-0-600-0-900-crop.jpg?v=45bc32b708",
+"genres": [
+"Action",
+"Crime",
+"Comedy"
+]
+},
+{
+"slug": "blade-runner",
+"title": "Blade Runner",
+"year": "1982",
+"dirs": [
+"Ridley Scott"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/85/io/38/dz/vfzE3pjE5G7G7kcZWrA3fnbZo7V-0-600-0-900-crop.jpg?v=0d5de70f0d",
+"genres": [
+"Thriller",
+"Drama",
+"Science Fiction"
+]
+},
+{
+"slug": "moonlight-2016",
+"title": "Moonlight",
+"year": "2016",
+"dirs": [
+"Barry Jenkins"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/90/gn/c7/9k/qAwFbszz0kRyTuXmMeKQZCX3Q2O-0-600-0-900-crop.jpg?v=192bde15c6",
+"genres": [
+"Drama"
+]
+},
+{
+"slug": "singin-in-the-rain",
+"title": "Singin' in the Rain",
+"year": "1952",
+"dirs": [
+"Stanley Donen",
+"Gene Kelly"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/xc/8e/3x/nt/nUP6Kna8oiUl2VNbEQ4BJhTcpO8-0-600-0-900-crop.jpg?v=2c7de99ac3",
+"genres": [
+"Comedy",
+"Romance"
+]
+},
+{
+"slug": "rear-window",
+"title": "Rear Window",
+"year": "1954",
+"dirs": [
+"Alfred Hitchcock"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/5/5/2/51552-rear-window-0-600-0-900-crop.jpg?v=7139bf4d08",
+"genres": [
+"Thriller",
+"Mystery",
+"Drama"
+]
+},
+{
+"slug": "notting-hill",
+"title": "Notting Hill",
+"year": "1999",
+"dirs": [
+"Roger Michell"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/pa/ej/k3/ft/notting-hill-0-600-0-900-crop.jpg?v=a589bf6ce2",
+"genres": [
+"Comedy",
+"Romance"
+]
+},
+{
+"slug": "the-matrix",
+"title": "The Matrix",
+"year": "1999",
+"dirs": [
+"Lana Wachowski",
+"Lilly Wachowski"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/5/1/8/51518-the-matrix-0-600-0-900-crop.jpg?v=fc7c366afe",
+"genres": [
+"Science Fiction",
+"Action"
+]
+},
+{
+"slug": "lady-bird",
+"title": "Lady Bird",
+"year": "2017",
+"dirs": [
+"Greta Gerwig"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/3/2/6/2/7/9/326279-lady-bird-0-600-0-900-crop.jpg?v=754ff28eb4",
+"genres": [
+"Comedy",
+"Drama"
+]
+},
+{
+"slug": "perfect-blue",
+"title": "Perfect Blue",
+"year": "1997",
+"dirs": [
+"Satoshi Kon"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/6/1/7/5/46175-perfect-blue-0-600-0-900-crop.jpg?v=1ed5878cce",
+"genres": [
+"Thriller",
+"Animation",
+"Horror"
+]
+},
+{
+"slug": "the-good-the-bad-and-the-ugly",
+"title": "The Good, the Bad and the Ugly",
+"year": "1966",
+"dirs": [
+"Sergio Leone"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/6/6/6/51666-the-good-the-bad-and-the-ugly-0-600-0-900-crop.jpg?v=9474a84e63",
+"genres": [
+"Western"
+]
+},
+{
+"slug": "step-brothers",
+"title": "Step Brothers",
+"year": "2008",
+"dirs": [
+"Adam McKay"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/4/7/6/8/44768-step-brothers-0-600-0-900-crop.jpg?v=0a3c38369a",
+"genres": [
+"Comedy"
+]
+},
+{
+"slug": "hereditary",
+"title": "Hereditary",
+"year": "2018",
+"dirs": [
+"Ari Aster"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/2/4/3/4/8/424348-hereditary-0-600-0-900-crop.jpg?v=470e48b681",
+"genres": [
+"Thriller",
+"Horror",
+"Mystery"
+]
+},
+{
+"slug": "amelie",
+"title": "Amélie",
+"year": "2001",
+"dirs": [
+"Jean-Pierre Jeunet"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/ly/0v/ey/u7/pM20xF4WFyX7G3ie0YBXFp75aEC-0-600-0-900-crop.jpg?v=bc8a28c252",
+"genres": [
+"Romance",
+"Comedy"
+]
+},
+{
+"slug": "seven-samurai",
+"title": "Seven Samurai",
+"year": "1954",
+"dirs": [
+"Akira Kurosawa"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/ji/5q/0k/rv/v6xrz4fr92KY1oNC3HsEvrsvR1n-0-600-0-900-crop.jpg?v=973d70bb0c",
+"genres": [
+"Action",
+"Drama"
+]
+},
+{
+"slug": "bridesmaids",
+"title": "Bridesmaids",
+"year": "2011",
+"dirs": [
+"Paul Feig"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/1/0/4/4/2/10442-bridesmaids-0-600-0-900-crop.jpg?v=da67bea0aa",
+"genres": [
+"Comedy",
+"Romance"
+]
+},
+{
+"slug": "zodiac",
+"title": "Zodiac",
+"year": "2007",
+"dirs": [
+"David Fincher"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/58/tf/z6/gw/qKQIjErYaN149hZRP5Vgf8RoC7S-0-600-0-900-crop.jpg?v=72ee5db942",
+"genres": [
+"Crime",
+"Mystery",
+"Thriller"
+]
+},
+{
+"slug": "spider-man-into-the-spider-verse",
+"title": "Spider-Man: Into the Spider-Verse",
+"year": "2018",
+"dirs": [
+"Bob Persichetti",
+"Peter Ramsey"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/2/5/1/9/4/3/251943-spider-man-into-the-spider-verse-0-600-0-900-crop.jpg?v=538fe0ada6",
+"genres": [
+"Adventure",
+"Animation",
+"Action",
+"Science Fiction"
+]
+},
+{
+"slug": "eternal-sunshine-of-the-spotless-mind",
+"title": "Eternal Sunshine of the Spotless Mind",
+"year": "2004",
+"dirs": [
+"Michel Gondry"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/ay/bp/kl/1y/uBfQ7IGpi0jXSP3GPCzp9Pzm10v-0-600-0-900-crop.jpg?v=116621c401",
+"genres": [
+"Science Fiction",
+"Romance",
+"Drama"
+]
+},
+{
+"slug": "scream",
+"title": "Scream",
+"year": "1996",
+"dirs": [
+"Wes Craven"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/9/4/5/5/49455-scream-0-600-0-900-crop.jpg?v=8bb3c66a30",
+"genres": [
+"Mystery",
+"Crime",
+"Horror"
+]
+},
+{
+"slug": "free-solo",
+"title": "Free Solo",
+"year": "2018",
+"dirs": [
+"Jimmy Chin",
+"Elizabeth Chai Vasarhelyi"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/4/4/6/1/7/444617-free-solo-0-600-0-900-crop.jpg?v=36aa06d8b2",
+"genres": [
+"Adventure",
+"Documentary"
+]
+},
+{
+"slug": "mulholland-drive",
+"title": "Mulholland Drive",
+"year": "2001",
+"dirs": [
+"David Lynch"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/kv/7n/p8/tv/fMC8JBWx2VjsJ53JopAcFjqmlYv-0-600-0-900-crop.jpg?v=3d69c00608",
+"genres": [
+"Drama",
+"Mystery",
+"Thriller"
+]
+},
+{
+"slug": "10-things-i-hate-about-you",
+"title": "10 Things I Hate About You",
+"year": "1999",
+"dirs": [
+"Gil Junger"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/9/0/4/7/49047-10-things-i-hate-about-you-0-600-0-900-crop.jpg?v=55ccac3542",
+"genres": [
+"Comedy",
+"Drama",
+"Romance"
+]
+},
+{
+"slug": "jurassic-park",
+"title": "Jurassic Park",
+"year": "1993",
+"dirs": [
+"Steven Spielberg"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/1g/zz/ez/d8/yyCKYaW908ZbpexpnBJ3p8o87HA-0-600-0-900-crop.jpg?v=19a50874d0",
+"genres": [
+"Science Fiction",
+"Adventure"
+]
+},
+{
+"slug": "the-grand-budapest-hotel",
+"title": "The Grand Budapest Hotel",
+"year": "2014",
+"dirs": [
+"Wes Anderson"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/9/5/1/1/3/95113-the-grand-budapest-hotel-0-600-0-900-crop.jpg?v=6ac71cf4ba",
+"genres": [
+"Comedy",
+"Drama"
+]
+},
+{
+"slug": "ratatouille",
+"title": "Ratatouille",
+"year": "2007",
+"dirs": [
+"Brad Bird"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/n8/rl/pc/se/jEiEU8viSb8CIIHcfprVr2V6XDz-0-600-0-900-crop.jpg?v=25e13045f0",
+"genres": [
+"Family",
+"Fantasy",
+"Animation",
+"Comedy"
+]
+},
+{
+"slug": "stop-making-sense",
+"title": "Stop Making Sense",
+"year": "1984",
+"dirs": [
+"Jonathan Demme"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/3/7/0/0/4/37004-stop-making-sense-0-600-0-900-crop.jpg?v=c7e06b923e",
+"genres": [
+"Music",
+"Documentary"
+]
+},
+{
+"slug": "arrival-2016",
+"title": "Arrival",
+"year": "2016",
+"dirs": [
+"Denis Villeneuve"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/3u/dy/qd/qd/4Iu5f2nv7huqvuYkmZvSPOtbFjs-0-600-0-900-crop.jpg?v=0fc28fdf2c",
+"genres": [
+"Mystery",
+"Science Fiction",
+"Drama"
+]
+},
+{
+"slug": "goodfellas",
+"title": "GoodFellas",
+"year": "1990",
+"dirs": [
+"Martin Scorsese"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/3/8/3/51383-goodfellas-0-600-0-900-crop.jpg?v=172dbb3464",
+"genres": [
+"Crime",
+"Drama"
+]
+},
+{
+"slug": "some-like-it-hot",
+"title": "Some Like It Hot",
+"year": "1959",
+"dirs": [
+"Billy Wilder"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/5/1/8/1/7/51817-some-like-it-hot-0-600-0-900-crop.jpg?v=fc0b1b87eb",
+"genres": [
+"Romance",
+"Crime",
+"Comedy"
+]
+},
+{
+"slug": "portrait-of-a-lady-on-fire",
+"title": "Portrait of a Lady on Fire",
+"year": "2019",
+"dirs": [
+"Céline Sciamma"
+],
+"poster": "https://a.ltrbxd.com/resized/film-poster/4/6/0/8/3/0/460830-portrait-of-a-lady-on-fire-0-600-0-900-crop.jpg?v=79b0f67aa9",
+"genres": [
+"Drama",
+"Romance"
+]
+},
+{
+"slug": "shaun-of-the-dead",
+"title": "Shaun of the Dead",
+"year": "2004",
+"dirs": [
+"Edgar Wright"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/36/av/yn/jg/yWEeWO7fLs45XOcb94GPiLrHBRG-0-600-0-900-crop.jpg?v=f9f1d6b3fe",
+"genres": [
+"Horror",
+"Comedy"
+]
+},
+{
+"slug": "akira",
+"title": "Akira",
+"year": "1988",
+"dirs": [
+"Katsuhiro Otomo"
+],
+"poster": "https://a.ltrbxd.com/resized/sm/upload/xk/25/lu/0m/mi2Axov7Hy20wieoGfrbqDWLjSr-0-600-0-900-crop.jpg?v=dd1e90619a",
+"genres": [
+"Action",
+"Animation",
+"Science Fiction"
+]
+}
+]

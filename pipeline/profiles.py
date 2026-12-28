@@ -40,12 +40,15 @@ def check_name(name, what):
 
 def add_pool(profile, name, description=""):
     check_name(name, "pool")
+    if name in common.RESERVED:
+        sys.exit("pool name can't be one of: %s" % ", ".join(sorted(common.RESERVED)))
     prof = common.load_profile(profile)
     pools_ = prof.setdefault("pools", {})
     if name in pools_:
         sys.exit("pool %r already exists" % name)
     pools_[name] = {"description": description, "settings": {}}
-    prof.setdefault("default_pool", name)
+    if not prof.get("default_pool"):
+        prof["default_pool"] = name
     common.save_profile(prof, profile)
     P = common.paths(profile, name)
     os.makedirs(P.pool_dir, exist_ok=True)

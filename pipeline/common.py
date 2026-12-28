@@ -23,17 +23,24 @@ Settings resolve defaults.json <- profile.json "settings" <- the pool's
 weights, once it has enough grades for tune.py to learn them).
 """
 import collections
+import contextlib
 import copy
 import json
 import os
 import re
 import sqlite3
 
+try:
+    import fcntl
+except ImportError:  # Windows: no advisory locks, single-user is fine without
+    fcntl = None
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 DATA = os.path.join(ROOT, "data")
 PROFILES = os.path.join(ROOT, "profiles")
 DEFAULTS_PATH = os.path.join(ROOT, "defaults.json")
 MIX = "mix"
+RESERVED = {MIX, "new", "pools", "try"}   # pool names that would shadow a page
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
@@ -80,13 +87,28 @@ def load_profile(profile=None):
 def save_profile(data, profile=None):
     path = os.path.join(profile_dir(profile), "profile.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
+    os.replace(tmp, path)
 
 
 def pools(profile=None):
     return list(load_profile(profile).get("pools") or {})
+
+
+def active_pools(profile=None):
+    """Pools that get recut and show up in the mix, in the person's order.
+    An archived pool keeps its verdicts and its reel but sits out."""
+    return [n for n, e in (load_profile(profile).get("pools") or {}).items()
+            if not (e or {}).get("archived")]
+
+
+def pool_title(entry, name):
+    """What to call a pool on screen. `name` is its folder and URL, and never
+    changes; the title can."""
+    return (entry or {}).get("title") or name
 
 
 def pool_name(profile=None):
@@ -98,7 +120,8 @@ def pool_name(profile=None):
     if not names:
         raise SystemExit("profile %r has no pools -- python3 pipeline/profiles.py pool add <pool>"
                          % (profile or profile_name()))
-    return prof.get("default_pool") if prof.get("default_pool") in names else names[0]
+    live = active_pools(profile) or names
+    return prof.get("default_pool") if prof.get("default_pool") in live else live[0]
 
 
 def pool_dir(pool=None, profile=None):
@@ -216,14 +239,28 @@ def load_films():
     return films
 
 
-def save_films(films):
+@contextlib.contextmanager
+def _films_lock():
     os.makedirs(DATA, exist_ok=True)
-    path = os.path.join(DATA, "films.jsonl")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        for slug in sorted(films):
-            fh.write(json.dumps(films[slug], ensure_ascii=False) + "\n")
-    os.replace(tmp, path)
+    with open(os.path.join(DATA, ".films.lock"), "w") as fh:
+        if fcntl:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def save_films(films):
+    """Write the catalogue. The server adds films while a crawl is running
+    (someone starting a pool), so anything on disk that `films` doesn't have
+    is kept rather than overwritten."""
+    with _films_lock():
+        out = load_films()
+        out.update(films)
+        path = os.path.join(DATA, "films.jsonl")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            for slug in sorted(out):
+                fh.write(json.dumps(out[slug], ensure_ascii=False) + "\n")
+        os.replace(tmp, path)
 
 
 def load_json(path, default=None):
@@ -239,6 +276,25 @@ JUNK = re.compile(
     r"making of|behind the scenes|director'?s journey|a look at|featurette|"
     r"interview|outtakes|deleted scenes|anniversary|commentary|trailer|"
     r"\bdocumentary about\b", re.I)
+
+
+def passes_criteria(rec, crit):
+    """A pool's hard `criteria` (from the intake form): era, longest
+    runtime, genres to leave out. Unknown year/runtime passes."""
+    if not crit:
+        return True
+    y = int(rec["year"]) if str(rec.get("year") or "").isdigit() else None
+    if y and crit.get("year_min") and y < crit["year_min"]:
+        return False
+    if y and crit.get("year_max") and y > crit["year_max"]:
+        return False
+    rt = rec.get("runtime")
+    if rt and crit.get("runtime_max") and rt > crit["runtime_max"]:
+        return False
+    ex = set(crit.get("genres_exclude") or [])
+    if ex and any(s in ex for s, _ in rec.get("genres") or []):
+        return False
+    return True
 
 
 def is_junk(rec, cfg=None):
@@ -267,6 +323,17 @@ def is_junk(rec, cfg=None):
         if (rec.get("rating") or 0) < j.get("short_min_rating", 3.7):
             return True
     return False
+
+
+def reel_config(pool, profile=None, min_own=30):
+    """config() for cutting a reel. Wildcards are off until a pool has some
+    verdicts from its own reel: a new pool has to earn trust before it spends
+    slots on films it doesn't believe in."""
+    cfg = config(pool, profile)
+    own = sum(1 for r in read_db_grades(profile).values() if r.get("pool") == pool and verdict(r))
+    if own < min_own and len(pools(profile)) > 1 or not own:
+        cfg["explore_share"] = 0
+    return cfg
 
 
 def label(rec):
@@ -499,8 +566,10 @@ def is_miss(v, sc=None):
 
 # ---- grades -----------------------------------------------------------------
 # grades.db is the source of truth, one row per film per profile. `pool` is
-# the pool whose reel the verdict was given in (null for imports); pools.py
-# assigns untagged rows to their nearest pool.
+# the film's home: the pool whose reel the verdict was first given in (null
+# for imports; pools.py assigns those to their nearest pool). A film can be in
+# more pools than its home -- the memberships table -- and its verdict counts
+# in every one of them.
 
 # Provenance, written by the page and read only by tune.py's diagnostics:
 #   src      how the verdict was given -- fast (two keys), strong (key 2 was
@@ -526,8 +595,51 @@ def grades_db(profile=None):
                      ("ms", "INTEGER"), ("explore", "INTEGER")):
         if col not in cols:
             conn.execute("ALTER TABLE grades ADD COLUMN %s %s" % (col, typ))
+    # Pools a film is in besides its home pool (grades.pool). `how`: "added"
+    # by hand, or "graded" when it was judged again in another pool's reel.
+    conn.execute("""CREATE TABLE IF NOT EXISTS memberships(
+        slug TEXT, pool TEXT, how TEXT, PRIMARY KEY(slug, pool))""")
     conn.commit()
     return conn
+
+
+def read_memberships(profile=None):
+    """{slug: {pool, ...}} beyond each film's home pool."""
+    out = {}
+    if not os.path.exists(os.path.join(profile_dir(profile), "grades.db")):
+        return out
+    conn = grades_db(profile)
+    for slug, pool in conn.execute("SELECT slug, pool FROM memberships"):
+        out.setdefault(slug, set()).add(pool)
+    conn.close()
+    return out
+
+
+def save_grade(profile, row, undo=False):
+    """Upsert one verdict. There's one verdict per film; judging it again in a
+    different pool's reel keeps its home and adds that pool, so the verdict
+    counts in both. `undo` takes that addition back."""
+    row = dict(row)
+    slug, pool = row["slug"], row.get("pool")
+    conn = grades_db(profile)
+    old = conn.execute("SELECT pool FROM grades WHERE slug=?", (slug,)).fetchone()
+    home = old[0] if old and old[0] in pools(profile) else None
+    if home and pool and pool != home:
+        row["pool"] = home
+        if undo:
+            conn.execute("DELETE FROM memberships WHERE slug=? AND pool=? AND how='graded'", (slug, pool))
+        else:
+            conn.execute("INSERT OR IGNORE INTO memberships VALUES (?,?,'graded')", (slug, pool))
+    elif home and not pool:
+        row["pool"] = home
+    cols = GRADE_DB_COLUMNS
+    conn.execute("INSERT INTO grades(%s) VALUES (%s) ON CONFLICT(slug) DO UPDATE SET %s"
+                 % (", ".join(cols), ", ".join("?" * len(cols)),
+                    ", ".join("%s=excluded.%s" % (c, c) for c in cols if c != "slug")),
+                 [row.get(c) for c in cols])
+    conn.commit()
+    conn.close()
+    return row
 
 
 def read_db_grades(profile=None):
@@ -592,7 +704,7 @@ def anchors(pool=None, profile=None, assignment=None):
         if not v:
             continue
         kind, val, _ = v
-        here = assignment.get(slug) == pool
+        here = _pools.in_pool(assignment, slug, pool)
         if kind == "never":
             neg[slug] = neg_w["never"]
         elif kind in ("rating", "legacy"):
@@ -606,7 +718,7 @@ def anchors(pool=None, profile=None, assignment=None):
             elif here and val >= sc["hit_min"]:
                 pos[slug] = pos_w["interest"] * (1 + 0.25 * (val - sc["hit_min"]))
         if slug in neg:
-            home[slug] = assignment.get(slug)
+            home[slug] = pool if here else assignment.get(slug)
     return pos, neg, home
 
 
@@ -619,7 +731,7 @@ def triage_slugs(reel_slugs, pool=None, profile=None, assignment=None):
     rows = read_db_grades(profile)
     if assignment is None:
         assignment = _pools.assign(profile, rows)
-    mine = {s for s, p in assignment.items() if p == pool}
+    mine = {s for s in assignment if _pools.in_pool(assignment, s, pool)}
     return sorted(mine - set(reel_slugs))
 
 

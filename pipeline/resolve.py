@@ -7,12 +7,14 @@ import parse
 
 
 def candidates(title, year):
-    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    base = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
     base = re.sub(r"^(the|a|an)-", "", base)
-    opts = [base, "%s-%s" % (base, year)]
-    stripped = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    opts = [base] + (["%s-%s" % (base, year)] if year else [])
+    stripped = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
     if stripped != base:
-        opts += [stripped, "%s-%s" % (stripped, year)]
+        opts += [stripped] + (["%s-%s" % (stripped, year)] if year else [])
     opts += ["%s-1" % base, "%s-2" % base]
     seen, out = set(), []
     for o in opts:
@@ -20,6 +22,24 @@ def candidates(title, year):
             seen.add(o)
             out.append(o)
     return out
+
+
+def lookup(title, year=None, limit=4):
+    """Every letterboxd film the title's slug variants land on, best guess
+    first: a year match, then the most-logged. For a form to let a person
+    pick -- a misspelt title can land on an unrelated film, so never assume."""
+    found, seen = [], set()
+    for slug in candidates(title, year):
+        page = fetch.film_page(slug)
+        if not page:
+            continue
+        rec = parse.film(slug, page)
+        if rec["slug"] in seen:
+            continue
+        seen.add(rec["slug"])
+        found.append(rec)
+    found.sort(key=lambda r: (not (year and r.get("year") == str(year)), -(r.get("rating_count") or 0)))
+    return found[:limit]
 
 
 def resolve(title, year):

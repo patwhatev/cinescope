@@ -47,6 +47,10 @@ class ThemeSpace:
         if slug in self._cache:
             return self._cache[slug]
         v = unit({t: w * self.idf.get(t, 1.0) for t, w in tokens(rec, self.tw).items()})
+        if v and all(t.startswith("genres:") for t in v):
+            # Nothing but genres: "Comedy, Drama" is half the catalogue, so it
+            # mustn't score like a full thematic match (or steer a centroid).
+            v = {t: x * self.tw["genre"] for t, x in v.items()}
         if slug:
             self._cache[slug] = v
         return v

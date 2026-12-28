@@ -16,7 +16,7 @@ export CINESCOPE_PROFILE="$PROFILE"
 if [ -n "$2" ]; then
   POOLS="$2"
 else
-  POOLS="$(python3 -c 'import sys; sys.path.insert(0,"pipeline"); import common; print(" ".join(common.pools()))')"
+  POOLS="$(python3 -c 'import sys; sys.path.insert(0,"pipeline"); import common; print(" ".join(common.active_pools()))')"
 fi
 
 for POOL in $POOLS; do
@@ -33,7 +33,7 @@ for POOL in $POOLS; do
   echo "== build ui ==";      ITER="$ITER" MODE="${MODE:-local}" python3 pipeline/build_ui.py
 done
 echo "== update keepers =="; python3 pipeline/update_keepers.py
-if [ "$(python3 -c 'import sys; sys.path.insert(0,"pipeline"); import common; print(len(common.pools()))')" -gt 1 ]; then
+if [ "$(python3 -c 'import sys; sys.path.insert(0,"pipeline"); import common; print(len(common.active_pools()))')" -gt 1 ]; then
   echo "== build mix =="; CINESCOPE_POOL=mix MODE="${MODE:-local}" python3 pipeline/build_ui.py || true
 fi
 echo

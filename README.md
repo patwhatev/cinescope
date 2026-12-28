@@ -43,15 +43,28 @@ Some things are about the person, not the mood, and apply across every pool:
 
 ### Where a verdict counts
 
-A grade given in a pool's reel belongs to that pool. Imports and older grades
+A grade given in a pool's reel belongs to that pool, and a film can be in
+several (see [Looking after pools](#looking-after-pools)). Imports and older grades
 carry no pool, so they're **auto-assigned** to the nearest pool. "Nearest"
 combines theme similarity to the pool's centroid with how directly
 letterboxd's graph links the film to the pool's films. Assignment is
-recomputed every run, so a new pool picks up the verdicts that fit it. Pin a
+recomputed every run, so a new pool picks up the verdicts that clearly fit it
+better than your default pool; near-ties stay put. Pin a
 film by hand with `profiles.py move`. `profiles.py suggest` flags a pool
 whose liked films fall into two distinct groups, and shows both groups.
 
 ## Quick start
+
+```bash
+./serve.sh             # -> http://localhost:8420
+```
+
+With no profiles yet, the page asks who's grading and for three films they'd
+watch again, then deals matches straight away (see
+[New pools from the browser](#new-pools-from-the-browser)). A short tour opens
+the first time you grade.
+
+The same from the command line:
 
 ```bash
 python3 pipeline/profiles.py new alex                 # creates profiles/alex, pool "main"
@@ -74,6 +87,95 @@ python3 pipeline/import_letterboxd.py <letterboxd-user> --profile alex
 A pool still needs at least one seed, either hand-written or promoted from a
 5★ verdict on a re-weigh.
 
+### New pools from the browser
+
+Press **Pools** in the header, then **New pool** (or ⌘K → New pool, or go to
+`/p/<profile>/new`).
+
+![Start a pool: pick films you'd watch again](docs/img/pool-start.jpg)
+
+1. **Pick three films you'd happily watch again.** Search, or click one of
+   the well-known films on the wall. After the first pick the wall turns into
+   matches, and picking one of those adds it too. A film that isn't in the
+   local catalogue is looked up on letterboxd along with the films similar to
+   it, about one a second, so this works on a machine that has never crawled.
+2. **Add a mood, if you like.** Words ("slow and eerie, nothing too gory"),
+   era, length, and hidden gems or crowd favourites. What it read from your
+   words shows as tokens you can remove, next to the themes letterboxd lists
+   on your own films. A word counts only if it's in a hand-checked list of
+   what words mean (`CONCEPTS` in intake.py). Anything else is reported as not
+   understood, never guessed. "No comedy" leaves a genre out entirely; other
+   "no", "not" and "nothing too" words push scores down.
+3. **Grade a mini-reel.** Twelve films, same two keys as the grading page,
+   each with the reason it's there: letterboxd links it to one of your films,
+   it shares their themes, or the same director made it. Sharing a genre
+   isn't a reason. Every verdict re-deals what's left: films like the ones you
+   loved move up, films like the ones you turned down move back, and a film
+   you've seen counts for more than a hunch. That works inside the mood your
+   picks set, so liking one dry comedy doesn't turn the pool into comedies
+   (`Lessons` in intake.py).
+
+![The mini-reel: grade before naming or saving anything](docs/img/pool-mini-reel.jpg)
+
+4. **Keep it.** Name it, and a full reel opens within a couple of seconds,
+   built from films already on disk. The full crawl runs behind your grading
+   and offers a deeper reel when it's done. If another pool is being recut,
+   this one waits its turn.
+
+Until you keep it, a new pool is a draft: it's saved as you go, listed under
+**Unfinished** on the Pools page, and has no effect on your other pools.
+
+The description goes under the pool in profile.json along with `criteria` and
+`popularity_lean`; your picks go in seeds.txt. Edit any of them by hand later.
+
+### Three openings on trial
+
+`/p/<profile>/try` has three ways to start a pool without naming films:
+
+- **The Call** asks a question, then deals films and asks what each one did to you.
+- **This or That** shows two films at a time and works out what your picks share.
+- **The Web** opens one film out into threads you can pull closer or cut. Its **Wall** view
+  (V) shows the same matches as a grid: one click adds a film, and the grid adjusts.
+
+After any reaction you can leave a note on that film ("loved how lonely it was,
+not the jokes"). The page shows what it heard as more/less chips you can remove,
+and says so when it couldn't read one. Notes are saved with the pool in
+`notes.json`.
+
+All three run on feelings (`feelings.py`): 42 of them, such as lonely, deadpan
+or slow dread, each with a hand-written list of words people use for it. A film
+is scored by how many of the popular reviews on its saved letterboxd page use
+them, plus its themes and similar films. `moodwork.py` turns taps, reactions
+and typed words into what you seem to be after. Keeping the pool saves that as
+`criteria.feelings`, which carries most of its theme score. Pools without it
+score exactly as before.
+
+### Looking after pools
+
+![The Pools page](docs/img/pools.jpg)
+
+- **Order.** Drag cards or use the arrows. The same order is used in the pool
+  menu and the mix. You can also sort by last cut, most to grade or hit rate.
+- **Rename** changes the title only. The folder and URL stay the same.
+- **Archive** takes a pool out of the mix and out of recuts. It keeps its reel,
+  and its verdicts still count.
+- **Delete** removes the pool but never your verdicts. They move to the other
+  pools they fit. The folder goes to `profiles/<person>/trash/`.
+
+**A film can be in several pools.** There's one verdict per film, and it counts
+in every pool the film is in. Once you have two pools, **Pools** on a film
+shows where it is and lets you tick more. Judging a film again in a different
+pool's reel adds it to that pool as well.
+
+People work the same way: the circle at top right lists profiles and has
+**New profile**. Each keeps its own verdicts, pools and star scale. There are
+no logins.
+
+<p>
+<img src="docs/img/tour-new-pool.jpg" width="49%" alt="Tour: start a new pool">
+<img src="docs/img/tour-new-profile.jpg" width="49%" alt="Tour: add another person">
+</p>
+
 Other commands:
 
 ```bash
@@ -90,7 +192,8 @@ python3 pipeline/profiles.py suggest                     # pools that look like 
 ![The grading page: one film, the two-key compass](docs/img/grade-armed.jpg)
 
 The first time you open the page, a short tour walks through everything
-below, including a practice card that records nothing. Replay it from **?**
+below, including a practice card that records nothing. It also shows how to
+start a new pool and add another person. Replay it from **?**
 or **⌘K → Take the tour**, or open any page with `?tour` on the URL.
 
 <p>
@@ -126,7 +229,7 @@ seed in three presses.
 | ↑ ↓ | nudge the last verdict a rung |
 | Space | "maybe later": unseen, one rung under a hit. Not a yes or a no; it trains lightly |
 | Tab | skip for now |
-| Z / Backspace | undo |
+| Z / Backspace | undo, same as the circular arrow at the top right. It goes back up to 30 steps and survives a reload |
 | Esc | cancel a half-made verdict |
 | R | live re-rank on / off |
 | ⌘K | jump to any pool, genre, profile, tab or film |
@@ -165,7 +268,8 @@ Nothing there is yours until you press something: select a pick, then press
 
 **Wildcards.** About one reel slot in ten (`explore_share`) is a wildcard.
 Each one is a film from just past the reel's cut, picked for a genre the reel
-is short on. Its match score and crowd rating are hidden, so your verdict
+is short on. A new pool gets none until 30 films from its own reel are
+graded. Its match score and crowd rating are hidden, so your verdict
 isn't anchored by them. Wildcards show how the model does outside its
 comfort zone (see *Measuring it*).
 
@@ -188,7 +292,7 @@ whole reel as a poster sheet.
 <img src="docs/img/palette.jpg" width="49%" alt="Jump to (⌘K)">
 </p>
 
-The header switches pool (or the mix), genre filter and profile. **Recut**
+The header switches pool (or the mix, or starts a new one), genre filter and profile. **Recut**
 counts the verdicts you've given since the reel was cut and runs the whole
 loop in the background:
 
@@ -238,7 +342,11 @@ Corrections, all in settings:
   "opportunity directors" spend some budget on directors with a single
   strong hit.
 - **Anchors.** A pool's hits that aren't seeds act as lighter extra sources,
-  so the search widens beyond the seeds alone.
+  so the search widens beyond the seeds alone. Links from anything but a
+  hand-picked film count in full only when the themes fit too
+  (`link_gate_floor`).
+- **Thin films.** A film letterboxd gives only genres ("Comedy, Drama") counts
+  as weak theme evidence, not a full match.
 - **Negative anchors.** Nevers and dislikes, from every pool. Their theme
   penalty uses only what sets them apart from the pool. The part they share
   with it is projected out, so the pool doesn't penalise itself.
@@ -320,6 +428,7 @@ per second.
 
 ```
 defaults.json        neutral settings
+starters.json        well-known films across genres for the start-a-pool wall
 docs/img/            README screenshots (a demo profile, not anyone's real grades)
 run.sh / serve.sh    pipeline for a profile / local server
 pipeline/
@@ -327,6 +436,10 @@ pipeline/
   pools.py           verdict -> pool assignment, split suggestions
   vectors.py         theme vectors
   profiles.py        CLI: profiles, pools, seeds, assignment
+  intake.py          new-pool intake: films + words -> matches, criteria; drafts
+  intake_page.py     the start-a-pool, new-profile and first-cut progress pages
+  poolops.py         rename / order / archive / delete pools, film membership
+  pools_page.py      the Pools page
   fetch.py parse.py resolve.py   letterboxd fetch / parse / title -> slug
   crawl.py           4-phase pool construction (seeds -> depth 1 -> depth 2 -> people)
   score.py           the four channels

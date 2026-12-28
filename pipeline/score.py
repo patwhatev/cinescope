@@ -135,6 +135,18 @@ def main():
     # ---- channel: theme vector ------------------------------------------
     space = ThemeSpace(films, CFG["token_weights"])
     centroid = space.centroid((films[s], w) for s, w in sources)
+    # Intake-form hints: themes you asked for lean the centroid toward
+    # them; themes you said to avoid push away. Seeds still lead -- the
+    # hint is a fraction of the centroid, so it fades as anchors pile up.
+    crit = CFG.get("criteria") or {}
+    hint_w = CFG.get("criteria_theme_weight", 0.5)
+    if crit.get("themes"):
+        hint = unit({t: space.idf.get(t, 1.0) for t in crit["themes"]})
+        centroid = unit({t: centroid.get(t, 0) + hint_w * hint.get(t, 0)
+                         for t in set(centroid) | set(hint)})
+    if crit.get("themes_ignore"):
+        centroid = unit({t: v for t, v in centroid.items() if t not in set(crit["themes_ignore"])})
+    avoid = unit({t: space.idf.get(t, 1.0) for t in crit.get("themes_avoid") or []})
 
     # What sets nevers apart from this pool, not what they share with it:
     # nevers were recommended for a reason, so their raw centroid overlaps
@@ -149,12 +161,17 @@ def main():
     neg_resid = unit({t: neg_c.get(t, 0) - overlap * centroid.get(t, 0)
                       for t in set(neg_c) | set(centroid)})
 
+    # Films you picked by hand define the pool, so their links count in full.
+    # A film that joined through a verdict is a looser witness: liking a
+    # vampire film that happens to be meditative isn't asking for vampires.
+    hand = {s for s, _ in common.read_seeds(P.seeds, hand_only=True)}
+
     # ---- assemble --------------------------------------------------------
     rows = []
     for slug, rec in films.items():
         if rec.get("dead") or slug in seedset:
             continue
-        if common.is_junk(rec, CFG):
+        if common.is_junk(rec, CFG) or not common.passes_criteria(rec, crit):
             continue
 
         g_detail = sorted(reach.get(slug, {}).items(), key=lambda kv: -kv[1])
@@ -163,7 +180,7 @@ def main():
         tv = space.vec(rec)
         t_pos = dot(tv, centroid)
         t_neg = max(0.0, dot(tv, neg_resid))
-        t_raw = max(0.0, t_pos - NEG["theme"] * t_neg)
+        t_raw = max(0.0, t_pos - NEG["theme"] * t_neg - (hint_w * dot(tv, avoid) if avoid else 0))
         shared = sorted(((centroid.get(t, 0) * tv[t], t) for t in tv if t in centroid),
                         reverse=True)
 
@@ -190,11 +207,29 @@ def main():
         q_raw = (v * R + m * C) / (v + m) if (v + m) else C
 
         rows.append({"slug": slug, "rec": rec,
-                     "g_raw": g_raw, "t_raw": t_raw, "p_raw": p_raw, "q_raw": q_raw,
+                     "g_raw": g_raw, "g_hand": sum(v for s, v in g_detail if s in hand), "t_raw": t_raw, "p_raw": p_raw, "q_raw": q_raw,
                      "seeds": g_detail, "shared": shared[:6], "people": p_detail[:6]})
 
-    g95 = pct([r["g_raw"] for r in rows], 95)
     t95 = pct([r["t_raw"] for r in rows], 95)
+    if crit.get("feelings"):
+        # The pool was started from a mood, so how a film feels carries most of
+        # the theme channel. Pools without one score exactly as before.
+        import feelings
+        import moodwork
+        V = feelings.load(films)
+        feel = {r["slug"]: max(0.0, moodwork.fit(V.get(r["slug"], {}), crit["feelings"])) for r in rows}
+        f95 = pct(list(feel.values()), 95) or 1.0
+        for r in rows:
+            r["t_raw"] = 0.35 * r["t_raw"] / t95 + 0.65 * feel[r["slug"]] / f95
+        t95 = pct([r["t_raw"] for r in rows], 95)
+    link_floor = CFG.get("link_gate_floor", 1.0)
+    for r in rows:
+        fit = min(1.0, r["t_raw"] / t95 / 0.6)
+        own = min(r["g_raw"], r["g_hand"])
+        r["g_raw"] = own + (r["g_raw"] - own) * (link_floor + (1 - link_floor) * fit)
+    # Full marks take at least one direct link from a film you picked. In a
+    # small pool the 95th percentile alone is a single stray link.
+    g95 = max(1.0, pct([r["g_raw"] for r in rows], 95))
     p95 = pct([r["p_raw"] for r in rows], 95)
     qlo, qhi = 2.6, 4.35
     W = CFG["weights"]

@@ -9,11 +9,15 @@ of your verdicts are *its* evidence:
   3. anything else (letterboxd imports, grades from before pools existed) is
      auto-assigned to the pool it sits closest to: theme-vector cosine to the
      pool's centroid, plus how directly letterboxd's similarity graph links
-     it to the pool's films. No signal at all -> the default pool.
+     it to the pool's films. No signal, or no clear winner -> the default pool.
 
 Assignment is recomputed on every run rather than stored, so adding a pool
 or seeding one more film re-homes untagged verdicts automatically. Pin one
 by hand with:  python3 pipeline/profiles.py move <slug> <pool>
+
+That gives each film a *home*. A film can also be in other pools: ones you
+added it to, ones it was judged again in, and every pool it hand-seeds. Its
+one verdict counts in all of them (in_pool / pools_of).
 """
 import collections
 
@@ -21,6 +25,10 @@ import common
 from vectors import ThemeSpace, dot, pretty, unit
 
 GRAPH_WEIGHT = 0.5
+# How much closer than the default pool another pool must be to claim an
+# untagged verdict. Without it a new pool scoops up every near-tie, and each
+# stray hit then recommends more like itself.
+CLEAR_MARGIN = 0.1
 _memo = {}
 
 
@@ -81,7 +89,25 @@ class PoolModel:
             return self.default, 0.0
         ranked = sorted(aff.items(), key=lambda kv: -kv[1])
         margin = ranked[0][1] - (ranked[1][1] if len(ranked) > 1 else 0.0)
+        if ranked[0][0] != self.default and ranked[0][1] - aff.get(self.default, 0.0) < CLEAR_MARGIN:
+            return self.default, 0.0
         return ranked[0][0], margin
+
+
+class Assignment(dict):
+    """{slug: home pool}, plus `.also` = {slug: other pools it's in}."""
+    also = {}
+
+
+def in_pool(assignment, slug, pool):
+    """Does this film's verdict count in `pool`?"""
+    return assignment.get(slug) == pool or pool in getattr(assignment, "also", {}).get(slug, ())
+
+
+def pools_of(assignment, slug):
+    """Every pool a film is in, home first."""
+    home = assignment.get(slug)
+    return ([home] if home else []) + sorted(set(assignment.also.get(slug, ())) - {home})
 
 
 def assign(profile=None, rows=None, films=None, detail=False):
@@ -93,16 +119,30 @@ def assign(profile=None, rows=None, films=None, detail=False):
     names = list(prof.get("pools") or {})
     key = (profile, tuple(sorted((s, r.get("pool"), r.get("ts")) for s, r in rows.items())),
            tuple(names), detail)
-    if key in _memo:
-        return _memo[key]
-    out = {}
-    if len(names) <= 1:
-        only = names[0] if names else None
-        out = {s: ((only, "only", 0.0) if detail else only) for s in rows}
-        _memo[key] = out
-        return out
+    also = {}
+    for slug, ps in common.read_memberships(profile).items():
+        also[slug] = {p for p in ps if p in names}
     seeds = {p: {s for s, _ in common.read_seeds(common.paths(profile, p).seeds, hand_only=True)}
              for p in names}
+    if len(names) > 1:
+        for p in names:
+            for s in seeds[p]:
+                also.setdefault(s, set()).add(p)
+    # The server is long-lived, so anything that changes the answer is in the key.
+    key += (tuple(sorted((s, tuple(sorted(ps))) for s, ps in also.items())),
+            tuple(tuple(sorted(seeds[p])) for p in names), len(films or ()))
+    if key in _memo:
+        return _memo[key]
+    if len(_memo) > 16:
+        _memo.clear()
+    out = {} if detail else Assignment()
+    if not detail:
+        out.also = also
+    if len(names) <= 1:
+        only = names[0] if names else None
+        out.update((s, (only, "only", 0.0) if detail else only) for s in rows)
+        _memo[key] = out
+        return out
     pending = []
     for slug, row in rows.items():
         p = row.get("pool")
@@ -181,7 +221,7 @@ def split_suggestion(profile, pool, rows=None, films=None, min_size=4, min_share
     sc = common.scale(common.config(pool, profile))
     members = dict(model.members.get(pool, {}))
     for slug, p in asg.items():
-        if p == pool and slug in films and not films[slug].get("dead"):
+        if in_pool(asg, slug, pool) and slug in films and not films[slug].get("dead"):
             if common.is_hit(common.verdict(rows[slug], sc), sc):
                 members.setdefault(slug, 0.5)
     slugs = [s for s in members if model.space.vec(films[s])]

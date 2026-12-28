@@ -39,7 +39,7 @@ def targets(P, sc):
     import pools
     assign = pools.assign(P.profile, rows)
     hits = [s for s, r in rows.items()
-            if assign.get(s) == P.pool and (common.verdict(r, sc) or ("",))[0] == "rating"
+            if pools.in_pool(assign, s, P.pool) and (common.verdict(r, sc) or ("",))[0] == "rating"
             and common.verdict(r, sc)[1] >= sc["hit_min"]]
     return sorted(set(seeds) | set(hits))
 

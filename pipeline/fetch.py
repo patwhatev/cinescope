@@ -8,6 +8,7 @@ and a 12-film "Similar Films" edge list).
 import gzip
 import os
 import random
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +18,7 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36")
 MIN_INTERVAL = 1.1          # seconds between live requests
 _last_hit = [0.0]
+_throttle_lock = threading.Lock()
 
 
 def _cache_path(slug):
@@ -24,10 +26,11 @@ def _cache_path(slug):
 
 
 def _throttle():
-    wait = MIN_INTERVAL - (time.time() - _last_hit[0])
-    if wait > 0:
-        time.sleep(wait + random.uniform(0, 0.3))
-    _last_hit[0] = time.time()
+    with _throttle_lock:  # the server fetches from several threads
+        wait = MIN_INTERVAL - (time.time() - _last_hit[0])
+        if wait > 0:
+            time.sleep(wait + random.uniform(0, 0.3))
+        _last_hit[0] = time.time()
 
 
 def film_page(slug, max_age_days=30, retries=3):
@@ -79,6 +82,15 @@ def film_page(slug, max_age_days=30, retries=3):
     return html or None
 
 
+def _stale(path):
+    """An expired cached page beats none when letterboxd won't serve a fresh one."""
+    import gzip as _gz
+    if os.path.exists(path):
+        with _gz.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+            return fh.read() or None
+    return None
+
+
 def person_page(kind, slug, max_age_days=30):
     """Filmography page for /director/<slug>/, /actor/<slug>/, /writer/<slug>/."""
     import gzip as _gz
@@ -107,15 +119,26 @@ def person_page(kind, slug, max_age_days=30):
             if err.code == 404:
                 page = ""
                 break
+            # Person pages sit behind Cloudflare more often than film pages;
+            # a 403 is a challenge, not a transient error, so don't retry it.
+            # Return None uncached: the crawl skips this person and a later
+            # run tries again.
+            if err.code == 403:
+                stale = _stale(path)
+                print("    ! %s/%s: letterboxd refused (403) -- %s" % (
+                    kind, slug, "using the cached copy" if stale else "skipping this person"), flush=True)
+                return stale
             if attempt < 2:
                 _t.sleep(4 * (attempt + 1))
                 continue
-            raise
-        except Exception:
+            print("    ! %s/%s: HTTP %d -- skipping" % (kind, slug, err.code), flush=True)
+            return _stale(path)
+        except Exception as err:
             if attempt < 2:
                 _t.sleep(4 * (attempt + 1))
                 continue
-            raise
+            print("    ! %s/%s: %s -- skipping" % (kind, slug, err.__class__.__name__), flush=True)
+            return _stale(path)
     else:
         return None
     with _gz.open(path, "wt", encoding="utf-8") as fh:

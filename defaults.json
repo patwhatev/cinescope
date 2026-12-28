@@ -23,6 +23,7 @@
   "person_boost": {},
   "person_repeat_decay": 0.3,
   "people_gate_floor": 0.5,
+  "link_gate_floor": 0.25,
   "reel_director_decay": 0.7,
   "reel_director_cap": null,
   "never_penalty": {

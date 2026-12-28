@@ -75,7 +75,7 @@ def ensure(slugs, films=None, pause=0.25):
 
 def main():
     P = common.paths()
-    cfg = common.config(P.pool)
+    cfg = common.reel_config(P.pool, P.profile)
     with open(P.scores, encoding="utf-8") as fh:
         S = json.load(fh)
     top = int(os.environ.get("BUILD_TOP") or cfg.get("reel_size", 80))

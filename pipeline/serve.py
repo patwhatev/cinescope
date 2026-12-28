@@ -9,6 +9,18 @@ Routes:
   /p/<profile>/                  -> that profile's mix reel (or its only pool)
   /p/<profile>/<pool>/           -> one pool's reel
   /posters/<slug>.jpg            -> shared poster cache
+  /new                           -> intake form: a new profile (then its first pool)
+  /p/<profile>/new               -> start a pool: pick films, grade a mini-reel, keep it
+  /p/<profile>/pools             -> every pool: rename, order, archive, delete
+  /api/films?q=                  local title search (intake form)
+  /api/resolve                   POST {q: "Title 1999"} -> look it up on letterboxd
+  /api/p/<profile>/intake        POST {text, seeds, keep} -> suggested themes, films, criteria
+  /api/p/<profile>/pools         GET cards · POST {title, description, seeds, criteria, lean, verdicts, draft}
+                                 -> create, instant first reel, full crawl in the background
+  /api/p/<profile>/pools/<pool>  POST {title, description, archived, default} · POST .../delete
+  /api/p/<profile>/pool-order    POST {order: [pool, ...]}
+  /api/p/<profile>/drafts/<id>   POST to save an unfinished pool · POST .../delete
+  /api/p/<profile>/films/<slug>  GET which pools it's in · POST {pool, in}
   /api/profiles                  -> [{name, pools}]
   /api/p/<profile>/grades        GET all verdicts · POST /grades/<slug> to set one
   /api/p/<profile>/reweigh       GET status · POST ?pool=<pool|mix> to run the pipeline
@@ -22,6 +34,7 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -37,20 +50,120 @@ PIPELINE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON = sys.executable
 
 
-_films, _films_lock = None, threading.Lock()
+_films, _films_mtime, _films_lock = None, None, threading.Lock()
+# Films looked up on letterboxd from the intake form this session; the crawl
+# writes them to films.jsonl once the pool is created.
+_resolved = {}
+
+
+def films():
+    """films.jsonl, reloaded only when a crawl has rewritten it."""
+    global _films, _films_mtime
+    path = os.path.join(common.DATA, "films.jsonl")
+    m = os.path.getmtime(path) if os.path.exists(path) else None
+    with _films_lock:
+        if _films is None or m != _films_mtime:
+            _films, _films_mtime = common.load_films(), m
+        return _films
 
 
 def poster_fallback(slug):
     """Last resort for a poster the build didn't cache: look up its image
-    URL in films.jsonl and fetch it now. films.jsonl is loaded once and
-    reloaded only when a slug isn't in it (a crawl added films since)."""
-    global _films
+    URL and fetch it now."""
     import fetch_posters
-    with _films_lock:
-        if _films is None or slug not in _films:
-            _films = common.load_films()
-        url = (_films.get(slug) or {}).get("poster")
-    fetch_posters.fetch(slug, url, timeout=10)
+    rec = films().get(slug) or _resolved.get(slug) or {}
+    fetch_posters.fetch(slug, rec.get("poster"), timeout=10)
+
+
+_expanded, _expanding, _expand_failed, _expand_lock = set(), {}, {}, threading.Lock()
+NEIGHBOURS = 10
+
+
+def catalogue():
+    """The local catalogue plus anything looked up this session."""
+    out = dict(films())
+    for s, r in list(_resolved.items()):
+        out.setdefault(s, r)
+    return out
+
+
+def expand(slugs):
+    """Make sure picked films, and the films letterboxd calls similar to them,
+    are in the catalogue. Fetches what's missing in the background, about one
+    a second; returns how many picks are still being worked on. This is what
+    makes a mini-reel possible on a machine that has never crawled."""
+    slugs = [s for s in slugs if re.match(r"^[a-z0-9-]+$", s)]
+    with _expand_lock:
+        have = catalogue()
+        for s in slugs:
+            if s in _expanded or s in _expanding or time.time() - _expand_failed.get(s, 0) < 60:
+                continue
+            rec = have.get(s)
+            if rec and rec.get("similar") and all(n in have for n in rec["similar"][:NEIGHBOURS]):
+                _expanded.add(s)
+                continue
+            _expanding[s] = True
+            threading.Thread(target=_expand_one, args=(s,), daemon=True).start()
+        return sum(1 for s in slugs if s in _expanding)
+
+
+def _expand_one(slug):
+    import fetch
+    import parse
+
+    def grab(s):
+        rec = films().get(s) or _resolved.get(s)
+        if not rec:
+            page = fetch.film_page(s)
+            rec = parse.film(s, page) if page else None
+            if rec:
+                _resolved[s] = rec
+                new[s] = rec
+        return rec
+    new = {}
+    if slug in _resolved:
+        new[slug] = _resolved[slug]
+    try:
+        rec = grab(slug)
+        for n in ((rec or {}).get("similar") or [])[:NEIGHBOURS]:
+            grab(n)
+        if rec and not rec.get("similar"):
+            # Letterboxd links this one to nothing; its director is the lead.
+            for d, _ in (rec.get("directors") or [])[:1]:
+                html = fetch.person_page("director", d) or ""
+                for n in list(dict.fromkeys(re.findall(r'data-item-slug="([a-z0-9\-]+)"', html)))[:NEIGHBOURS]:
+                    grab(n)
+        _expanded.add(slug)
+    except Exception as e:  # offline, or letterboxd said no: retry on the next ask
+        _expand_failed[slug] = time.time()
+        print("  ! couldn't expand %s: %s" % (slug, e))
+    finally:
+        if new:
+            common.save_films(new)
+        with _expand_lock:
+            _expanding.pop(slug, None)
+
+
+_prefetching = set()
+
+
+def prefetch_posters(slugs):
+    """Fetch suggested films' posters in the background, so they're cached
+    by the time the page asks for them."""
+    import fetch_posters
+    todo = [s for s in slugs if not fetch_posters.have(s) and s not in _prefetching]
+    if not todo:
+        return
+    _prefetching.update(todo)
+
+    def run():
+        try:
+            for s in todo:
+                rec = films().get(s) or _resolved.get(s) or {}
+                fetch_posters.fetch(s, rec.get("poster"), timeout=10)
+        finally:
+            _prefetching.difference_update(todo)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _int(v, lo, hi):
@@ -58,6 +171,22 @@ def _int(v, lo, hi):
         return max(lo, min(hi, int(v)))
     except (TypeError, ValueError):
         return None
+
+
+def grade_row(profile, slug, body):
+    """A verdict as the page sends it -> a grades.db row."""
+    pool = body.get("pool")
+    return {
+        "slug": slug, "title": body.get("title") or slug,
+        "grade": body.get("grade"), "status": body.get("status"),
+        "rating": body.get("rating"), "interest": body.get("interest"),
+        "never": 1 if body.get("never") else 0,
+        "pool": pool if valid_pool(profile, pool) else None,
+        "ts": int(time.time() * 1000),
+        "src": str(body.get("src") or "")[:16] or None,
+        "ms": _int(body.get("ms"), 0, 3600000),
+        "explore": 1 if body.get("explore") else 0,
+    }
 
 
 def valid_profile(name):
@@ -89,20 +218,21 @@ def _pool_steps(profile, pool):
 
 
 def _pipeline_steps(profile, pool):
-    names = common.pools(profile) if pool == common.MIX else [pool]
+    names = common.active_pools(profile) if pool == common.MIX else [pool]
     steps = []
     for name in names:
         steps += _pool_steps(profile, name)
     env = {"CINESCOPE_PROFILE": profile}
     steps.append(("update keepers", "update_keepers.py",
                   dict(env, CINESCOPE_POOL=names[0]), True))
-    if len(common.pools(profile)) > 1:
+    if len(common.active_pools(profile)) > 1:
         steps.append(("build mix", "build_ui.py",
                       dict(env, CINESCOPE_POOL=common.MIX, MODE="local"), True))
     return steps
 
 
 pipeline_lock = threading.Lock()
+pipeline_queue = []   # (profile, pool) waiting for the running one to finish
 pipeline_state = {"running": False, "log": [], "error": None, "step": None,
                   "profile": None, "pool": None, "started_at": None, "done_at": None}
 
@@ -150,24 +280,107 @@ def _run_pipeline(profile, pool):
             pipeline_state["running"] = False
             pipeline_state["step"] = None
             pipeline_state["done_at"] = time.time()
+            nxt = pipeline_queue.pop(0) if pipeline_queue else None
+        if nxt and valid_profile(nxt[0]) and (nxt[1] == common.MIX or valid_pool(*nxt)):
+            start_pipeline(*nxt, queue=True)
 
 
-def start_pipeline(profile, pool):
+def start_pipeline(profile, pool, queue=False):
+    """Run the whole loop for a pool. With queue=True it waits its turn when
+    something else is running, instead of being refused."""
     with pipeline_lock:
         if pipeline_state["running"]:
-            return False
+            if queue and (profile, pool) not in pipeline_queue:
+                pipeline_queue.append((profile, pool))
+            return queue
         pipeline_state.update(running=True, log=[], error=None, step=None, profile=profile,
                               pool=pool, started_at=time.time(), done_at=None)
     threading.Thread(target=_run_pipeline, args=(profile, pool), daemon=True).start()
     return True
 
 
-NOT_BUILT = """<!doctype html><meta charset="utf-8"><title>Dailies</title>
-<body style="font:15px/1.5 system-ui;max-width:620px;margin:60px auto;padding:0 16px">
-<h2>No reel yet for %s</h2>
-<p>Build one first:</p>
-<pre style="background:#eee;padding:12px;border-radius:8px">./run.sh %s %s</pre>
-<p>then reload this page.</p></body>"""
+def touching(profile, pool):
+    """Is a run using this pool's files right now, or about to?"""
+    with pipeline_lock:
+        busy = pipeline_state["running"] and pipeline_state["profile"] == profile \
+            and pipeline_state["pool"] in (pool, common.MIX)
+        return busy or (profile, pool) in pipeline_queue
+
+
+def quick_cut(profile, pool):
+    """A first reel from films already on disk: score and build, no network.
+    Takes a second or two, so there's something to grade while the crawl runs."""
+    env = dict(os.environ, CINESCOPE_PROFILE=profile, CINESCOPE_POOL=pool, MODE="local",
+               ITER="00", POSTERS="0")
+    for script in ("score.py", "build_ui.py"):
+        p = subprocess.run([PYTHON, os.path.join(PIPELINE_DIR, script)], cwd=PIPELINE_DIR, env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if p.returncode:
+            print("  ! quick cut of %s/%s: %s" % (profile, pool, p.stdout[-400:]))
+            return False
+    return True
+
+
+_mix_lock = threading.Lock()
+
+
+def rebuild_mix(profile):
+    """The mix page lists every active pool, so it's stale once one is
+    archived, deleted or moved. Rebuild it from the scores on disk."""
+    def run():
+        with _mix_lock:
+            if len(common.active_pools(profile)) > 1:
+                subprocess.run([PYTHON, os.path.join(PIPELINE_DIR, "build_ui.py")], cwd=PIPELINE_DIR,
+                               env=dict(os.environ, CINESCOPE_PROFILE=profile, CINESCOPE_POOL=common.MIX,
+                                        MODE="local", POSTERS="0"),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def intake_html(profile=None, draft=None):
+    import intake_page
+    if profile is None:
+        return intake_page.new_profile([
+            {"name": k, "description": v.get("description", "")} for k, v in common.SCALES.items()])
+    names = common.pools(profile)
+    built = [n for n in names if os.path.exists(common.paths(profile, n).dailies)]
+    import intake
+    sc = common.scale(common.config(profile=profile))
+    return intake_page.start(
+        profile,
+        titles=[common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
+        back=("/p/%s/%s/" % (profile, built[0])) if built else "/",
+        scale={k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "rating_tips", "interest_tips")},
+        starters=intake.starters(), draft=intake.load_draft(profile, draft) if draft else None)
+
+
+def try_html(profile, which=None):
+    import intake
+    import lab_pages
+    import moodwork
+    if which is None:
+        return lab_pages.hub(profile)
+    hit = common.scale(common.config(profile=profile))["hit_min"]
+    have = films()
+    known = [intake.film_card(have[s["slug"]]) for s in intake.starters() if s["slug"] in have]
+    return lab_pages.way(profile, which,
+                         [common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
+                         hit, min(5, hit + 1), [[t, w] for t, w in moodwork.SCENES], known[:12])
+
+
+def pools_html(profile):
+    import pools_page
+    return pools_page.page(profile)
+
+
+def building_html(profile, pool):
+    import intake_page
+    seeds = bool(common.read_seeds(common.paths(profile, pool).seeds))
+    others = [n for n in common.pools(profile)
+              if n != pool and os.path.exists(common.paths(profile, n).dailies)]
+    back = ("/p/%s/%s/" % (profile, others[0]), "\u2190 Back to %s" % others[0]) if others \
+        else ("/p/%s/new" % profile, "New pool")
+    return intake_page.building(profile, pool, seeds, *back)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -213,17 +426,17 @@ class Handler(BaseHTTPRequestHandler):
     def _page(self, profile, pool=None):
         names = common.pools(profile)
         if pool is None:
-            if len(names) > 1:
+            if len(common.active_pools(profile)) > 1:
                 path = os.path.join(common.profile_dir(profile), "dailies.html")
                 if os.path.exists(path):
                     return self._file(path, "text/html; charset=utf-8")
             pool = common.pool_name(profile) if names else None
             if pool is None:
-                return self._html(NOT_BUILT % (profile, profile, "") , 404)
+                return self._redirect("/p/%s/new" % profile)
             return self._redirect("/p/%s/%s/" % (profile, pool))
         path = common.paths(profile, pool).dailies
         if not os.path.exists(path):
-            return self._html(NOT_BUILT % ("%s / %s" % (profile, pool), profile, pool), 404)
+            return self._html(building_html(profile, pool))
         return self._file(path, "text/html; charset=utf-8")
 
     def do_GET(self):
@@ -231,6 +444,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = [urllib.parse.unquote(p) for p in parsed.path.split("/") if p]
 
         if not parts:
+            if not common.list_profiles():
+                return self._redirect("/new")
             try:
                 return self._redirect("/p/%s/" % common.profile_name())
             except SystemExit as e:
@@ -242,9 +457,29 @@ class Handler(BaseHTTPRequestHandler):
                 poster_fallback(safe[:-4])
             return self._file(os.path.join(POSTERS, safe), "image/jpeg")
 
+        if parts == ["new"]:
+            return self._html(intake_html())
+
+        if parts == ["api", "films"]:
+            import intake
+            q = (urllib.parse.parse_qs(parsed.query).get("q") or [""])[0]
+            have = catalogue()
+            return self._json(200, (intake.search(have, q) + intake.search_starters(q, have))[:8])
+
+        if len(parts) == 4 and parts[0] == "p" and parts[2] == "try" and valid_profile(parts[1]) \
+                and parts[3] in ("call", "duel", "web"):
+            return self._html(try_html(parts[1], parts[3]))
+
         if parts[0] == "p" and len(parts) in (2, 3):
             if not valid_profile(parts[1]):
                 return self.send_error(404, "no such profile")
+            if len(parts) == 3 and parts[2] == "new":
+                did = (urllib.parse.parse_qs(parsed.query).get("draft") or [None])[0]
+                return self._html(intake_html(parts[1], did))
+            if len(parts) == 3 and parts[2] == "try":
+                return self._html(try_html(parts[1]))
+            if len(parts) == 3 and parts[2] == "pools":
+                return self._html(pools_html(parts[1]))
             if len(parts) == 3:
                 if not valid_pool(parts[1], parts[2]):
                     return self.send_error(404, "no such pool")
@@ -252,8 +487,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._page(parts[1])
 
         if parts == ["api", "profiles"]:
-            return self._json(200, [{"name": n, "pools": common.pools(n)}
-                                    for n in common.list_profiles()])
+            out = []
+            for n in common.list_profiles():
+                pools_ = common.load_profile(n).get("pools") or {}
+                out.append({"name": n, "pools": list(pools_),
+                            "pool_info": [{"name": k, "title": common.pool_title(v, k),
+                                           "archived": bool((v or {}).get("archived")),
+                                           "description": (v or {}).get("description", "")}
+                                          for k, v in pools_.items()]})
+            return self._json(200, out)
 
         if len(parts) == 4 and parts[:2] == ["api", "p"] and valid_profile(parts[2]):
             profile = parts[2]
@@ -269,17 +511,204 @@ class Handler(BaseHTTPRequestHandler):
                     "step": st["step"] if mine else None, "error": st["error"] if mine else None,
                     "log": st["log"][-120:] if mine else [], "pool": st["pool"] if mine else None,
                     "started_at": st["started_at"], "done_at": st["done_at"],
+                    "queued": [p for who, p in list(pipeline_queue) if who == profile],
                 })
+            if parts[3] == "pools":
+                import poolops
+                return self._json(200, poolops.overview(profile, films()))
+
+        if len(parts) == 5 and parts[:2] == ["api", "p"] and valid_profile(parts[2]) and parts[3] == "films":
+            import poolops
+            return self._json(200, poolops.film_pools(parts[2], parts[4], films()))
 
         self.send_error(404, "not found")
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if length > 1 << 20:
+            return None
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            return None
+        return body if isinstance(body, dict) else None
 
     def do_POST(self):
         parsed = urllib.parse.urlsplit(self.path)
         parts = [urllib.parse.unquote(p) for p in parsed.path.split("/") if p]
         query = urllib.parse.parse_qs(parsed.query)
+
+        # There are no logins, so don't let some other website you have open
+        # post to this server through your browser.
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+            return self._json(403, {"error": "cross-site request refused"})
+
+        if parts == ["api", "profiles"]:
+            import intake
+            body = self._body()
+            if body is None:
+                return self._json(400, {"error": "bad json"})
+            err = intake.create_profile(str(body.get("name") or ""), str(body.get("scale") or "standard"))
+            if err:
+                return self._json(400, {"error": err})
+            return self._json(200, {"ok": True, "url": "/p/%s/new" % body["name"]})
+
+        if parts == ["api", "resolve"]:
+            import intake
+            import resolve
+            body = self._body()
+            if body is None:
+                return self._json(400, {"error": "bad json"})
+            title, year = intake.parse_title(str(body.get("q") or "")[:200])
+            if len(title) < 2:
+                return self._json(400, {"error": "type a title first"})
+            try:
+                recs = resolve.lookup(title, year)
+            except Exception as e:
+                return self._json(502, {"error": "letterboxd didn't answer (%s)" % e.__class__.__name__})
+            if not recs:
+                return self._json(404, {"error": "letterboxd has nothing at \u201c%s\u201d. Check the "
+                                                  "spelling, or use the exact title%s." % (
+                                                      title, "" if year else " and add the year")})
+            for rec in recs:
+                _resolved[rec["slug"]] = rec
+            return self._json(200, {"ok": True, "films": [
+                dict(intake.film_card(rec), exact=bool(year) and rec.get("year") == year,
+                     count=rec.get("rating_count") or 0) for rec in recs]})
+
         if len(parts) < 4 or parts[:2] != ["api", "p"] or not valid_profile(parts[2]):
             return self.send_error(404, "not found")
         profile = parts[2]
+
+        if len(parts) == 4 and parts[3] == "intake":
+            import intake
+            body = self._body()
+            if body is None:
+                return self._json(400, {"error": "bad json"})
+            strs = lambda k, n: [str(x) for x in (body.get(k) or []) if isinstance(x, (str, int))][:n]
+            picks = body.get("picks") if isinstance(body.get("picks"), dict) else None
+            if picks:
+                picks = {k: (v if isinstance(v, (int, float)) and not isinstance(v, bool) else None)
+                         for k, v in picks.items()}
+            seeds = strs("seeds", 40)
+            fetching = expand(seeds)
+            exclude = strs("exclude", 400)
+            if body.get("reel"):  # don't deal films this person has already judged
+                exclude += [s for s, r in common.read_db_grades(profile).items() if common.verdict(r)]
+            signals = [(str(x[0]), float(x[1])) for x in (body.get("signals") or [])[-200:]
+                       if isinstance(x, list) and len(x) == 2 and isinstance(x[1], (int, float))]
+            out = intake.suggest(films(), common.config(profile=profile),
+                                 str(body.get("text") or "")[:2000], seeds,
+                                 extra=dict(_resolved), removed=strs("removed", 80),
+                                 picks=picks, exclude=exclude,
+                                 signals=signals)
+            out["fetching"] = fetching
+            out["offline"] = any(time.time() - _expand_failed.get(s, 0) < 60 for s in seeds)
+            prefetch_posters([f["slug"] for f in out["films"]])
+            return self._json(200, out)
+
+        if len(parts) == 4 and parts[3] == "feel":
+            import moodwork
+            body = self._body()
+            if not isinstance(body, dict):
+                return self._json(400, {"error": "bad json"})
+            judged = {s for s, r in common.read_db_grades(profile).items() if common.verdict(r)}
+            out = moodwork.think(films(), common.config(profile=profile), body, judged)
+            prefetch_posters([f["slug"] for f in out.get("wall") or out.get("pair") or out.get("deal", [])[:3]])
+            return self._json(200, out)
+
+        if len(parts) == 4 and parts[3] == "pools":
+            import intake
+            body = self._body()
+            if body is None:
+                return self._json(400, {"error": "bad json"})
+            title = " ".join(str(body.get("title") or body.get("name") or "").split())[:48]
+            if not title:
+                return self._json(400, {"error": "give the pool a name"})
+            entries = common.load_profile(profile).get("pools") or {}
+            if any(common.pool_title(e, n).lower() == title.lower() for n, e in entries.items()):
+                return self._json(400, {"error": "there's already a pool called %s" % title})
+            name = intake.slug_name(title, entries)
+            seeds = [x for x in (body.get("seeds") or []) if isinstance(x, dict)]
+            lean = body.get("lean")
+            err = intake.create_pool(profile, name, str(body.get("description") or ""), seeds,
+                                     body.get("criteria") if isinstance(body.get("criteria"), dict) else {},
+                                     lean if isinstance(lean, (int, float)) else None, title=title)
+            if err:
+                return self._json(400, {"error": err})
+            intake.save_notes(profile, name, body.get("notes"))
+            judged = {s: r for s, r in common.read_db_grades(profile).items() if common.verdict(r)}
+            for v in (body.get("verdicts") or [])[:200]:
+                if isinstance(v, dict) and re.match(r"^[a-z0-9-]+$", str(v.get("slug") or "")):
+                    # A tap while finding a pool never replaces a verdict you
+                    # already gave; the film just joins this pool with it.
+                    old = judged.get(v["slug"])
+                    common.save_grade(profile, dict(old, pool=name) if old
+                                      else grade_row(profile, v["slug"], dict(v, pool=name)))
+            looked_up = {s["slug"]: _resolved[s["slug"]] for s in seeds
+                         if s.get("slug") in _resolved and s["slug"] not in films()}
+            if looked_up:
+                common.save_films(looked_up)
+            intake.drop_draft(profile, str(body.get("draft") or ""))
+            if quick_cut(profile, name):
+                rebuild_mix(profile)
+            started = start_pipeline(profile, name, queue=True)
+            return self._json(200, {"ok": True, "started": started, "url": "/p/%s/%s/" % (profile, name)})
+
+        if len(parts) in (5, 6) and parts[3] == "pools" and valid_pool(profile, parts[4]):
+            import poolops
+            if len(parts) == 6:
+                if parts[5] != "delete":
+                    return self.send_error(404, "not found")
+                if touching(profile, parts[4]):
+                    return self._json(409, {"error": "this pool is being recut. Try again when it finishes."})
+                poolops.delete(profile, parts[4])
+                rebuild_mix(profile)
+                return self._json(200, {"ok": True})
+            body = self._body()
+            if body is None:
+                return self._json(400, {"error": "bad json"})
+            err = poolops.update(profile, parts[4], body)
+            if err:
+                return self._json(400, {"error": err})
+            if "archived" in body or "title" in body:
+                rebuild_mix(profile)
+            return self._json(200, {"ok": True})
+
+        if len(parts) == 4 and parts[3] == "pool-order":
+            import poolops
+            body = self._body()
+            if body is None or not isinstance(body.get("order"), list):
+                return self._json(400, {"error": "bad json"})
+            poolops.reorder(profile, [str(x) for x in body["order"]])
+            rebuild_mix(profile)
+            return self._json(200, {"ok": True})
+
+        if len(parts) in (5, 6) and parts[3] == "drafts" and re.match(r"^[a-z0-9]{6,24}$", parts[4]):
+            import intake
+            if len(parts) == 6:
+                if parts[5] != "delete":
+                    return self.send_error(404, "not found")
+                intake.drop_draft(profile, parts[4])
+                return self._json(200, {"ok": True})
+            body = self._body()
+            if body is None:
+                return self._json(400, {"error": "bad json"})
+            intake.save_draft(profile, parts[4], {k: body.get(k) for k in (
+                "title", "text", "seeds", "picks", "removed", "passed", "verdicts", "stage")})
+            return self._json(200, {"ok": True})
+
+        if len(parts) == 5 and parts[3] == "films":
+            import poolops
+            body = self._body()
+            if body is None or not valid_pool(profile, body.get("pool")):
+                return self._json(400, {"error": "no such pool"})
+            err = poolops.set_film_pool(profile, parts[4], body.get("title"), body["pool"],
+                                        bool(body.get("in")), films())
+            if err:
+                return self._json(400, {"error": err})
+            return self._json(200, dict(poolops.film_pools(profile, parts[4], films()), ok=True))
 
         if len(parts) == 5 and parts[3] == "grades":
             slug = parts[4]
@@ -288,27 +717,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or b"{}")
             except ValueError:
                 return self._json(400, {"error": "bad json"})
-            pool = body.get("pool")
-            row = {
-                "slug": slug, "title": body.get("title") or slug,
-                "grade": body.get("grade"), "status": body.get("status"),
-                "rating": body.get("rating"), "interest": body.get("interest"),
-                "never": 1 if body.get("never") else 0,
-                "pool": pool if valid_pool(profile, pool) else None,
-                "ts": int(time.time() * 1000),
-                "src": str(body.get("src") or "")[:16] or None,
-                "ms": _int(body.get("ms"), 0, 3600000),
-                "explore": 1 if body.get("explore") else 0,
-            }
-            cols = common.GRADE_DB_COLUMNS
-            conn = common.grades_db(profile)
-            conn.execute(
-                "INSERT INTO grades(%s) VALUES (%s) ON CONFLICT(slug) DO UPDATE SET %s"
-                % (", ".join(cols), ", ".join("?" * len(cols)),
-                   ", ".join("%s=excluded.%s" % (c, c) for c in cols if c != "slug")),
-                [row[c] for c in cols])
-            conn.commit()
-            conn.close()
+            row = common.save_grade(profile, grade_row(profile, slug, body), undo=bool(body.get("undo")))
             return self._json(200, dict(row, ok=True))
 
         if len(parts) == 4 and parts[3] == "reweigh":
@@ -332,6 +741,9 @@ def main():
     print("Dailies running at http://127.0.0.1:%d  (ctrl-C to stop)" % args.port)
     print("profiles: %s" % (", ".join(common.list_profiles()) or
                             "none yet -- python3 pipeline/profiles.py new <name>"))
+    # Reading how every film feels takes about 20 seconds the first time only.
+    import feelings
+    threading.Thread(target=lambda: feelings.load(films()), daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

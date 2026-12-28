@@ -70,7 +70,7 @@ def main():
     existing = common.read_grades(P.grades_csv)
     merged = {}
     for slug, r in rows.items():
-        if assignment.get(slug) != P.pool:
+        if not pools.in_pool(assignment, slug, P.pool):
             continue
         rank, f = byslug.get(slug, (0, None))
         rec = recs.get(slug, {})
@@ -126,7 +126,7 @@ def main():
         if v:
             kinds[v[0]] = kinds.get(v[0], 0) + 1
     print("[%s/%s] %d of %d profile grades belong to this pool -> %s"
-          % (P.profile, P.pool, sum(1 for s in rows if assignment.get(s) == P.pool),
+          % (P.profile, P.pool, sum(1 for s in rows if pools.in_pool(assignment, s, P.pool)),
              len(rows), P.grades_csv))
     print("  seen+rated %d · unseen interest %d · never %d · untriaged old grade %d"
           % tuple(kinds.get(k, 0) for k in ("rating", "interest", "never", "legacy")))

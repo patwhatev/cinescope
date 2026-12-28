@@ -33,7 +33,7 @@ def main():
 
     promoted = []
     for slug, r in rows.items():
-        if assignment.get(slug) != P.pool:
+        if not pools.in_pool(assignment, slug, P.pool):
             continue
         tier = sc["seed_tiers"] and common.seed_tier(r, sc)
         if tier:
