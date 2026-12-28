@@ -25,6 +25,7 @@ weights, once it has enough grades for tune.py to learn them).
 import collections
 import contextlib
 import copy
+import hashlib
 import json
 import os
 import re
@@ -40,7 +41,7 @@ DATA = os.path.join(ROOT, "data")
 PROFILES = os.path.join(ROOT, "profiles")
 DEFAULTS_PATH = os.path.join(ROOT, "defaults.json")
 MIX = "mix"
-RESERVED = {MIX, "new", "pools", "try"}   # pool names that would shadow a page
+RESERVED = {MIX, "new", "pools", "try", "profile", "avatar"}   # pool names that would shadow a page
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
@@ -103,6 +104,33 @@ def active_pools(profile=None):
     An archived pool keeps its verdicts and its reel but sits out."""
     return [n for n, e in (load_profile(profile).get("pools") or {}).items()
             if not (e or {}).get("archived")]
+
+
+def ui_version():
+    """Changes when the grading page's code does. Built pages carry it, so the
+    server can tell which ones were built by an older version."""
+    h = hashlib.sha1()
+    for f in ("build_ui.py", "viewbar.py"):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f), "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()[:12]
+
+
+def profile_title(name):
+    """What to call a person on screen. `name` is their folder and URL."""
+    return load_profile(name).get("title") or name
+
+
+def avatar_path(profile):
+    return os.path.join(profile_dir(profile), "avatar.jpg")
+
+
+def avatar_url(profile):
+    """Changes with the picture, so browsers can cache it. None without one."""
+    try:
+        return "/p/%s/avatar?v=%d" % (profile, os.stat(avatar_path(profile)).st_mtime_ns // 1000)
+    except FileNotFoundError:
+        return None
 
 
 def pool_title(entry, name):
@@ -295,6 +323,27 @@ def passes_criteria(rec, crit):
     if ex and any(s in ex for s, _ in rec.get("genres") or []):
         return False
     return True
+
+
+def decade(rec):
+    """1970 for the 70s; everything before 1950 is 1940. None if undated."""
+    y = str(rec.get("year") or "")
+    return max(1940, int(y) // 10 * 10) if y.isdigit() and int(y) else None
+
+
+def clean_cut(c):
+    """The Filters menu's choice, checked: {"gems": bool, "decs": set}."""
+    c = c if isinstance(c, dict) else {}
+    ds = c.get("decs") if isinstance(c.get("decs"), list) else []
+    return {"gems": c.get("gems") is True, "decs": {d for d in ds if isinstance(d, int) and 1940 <= d <= 2090}}
+
+
+def is_gem(rec, cfg):
+    return 0 < (rec.get("rating_count") or 0) < (cfg.get("gem_max_rating_count") or 0)
+
+
+def in_cut(rec, cut, cfg):
+    return (not cut["gems"] or is_gem(rec, cfg)) and (not cut["decs"] or decade(rec) in cut["decs"])
 
 
 def is_junk(rec, cfg=None):

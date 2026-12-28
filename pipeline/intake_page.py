@@ -4,6 +4,8 @@ tokens as the grading page (build_ui.py) so moving between them is seamless.
 """
 import json
 
+import viewbar
+
 # A circular arrow hooking left. Undo sits top right on every page.
 UNDO_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>')
 
@@ -52,15 +54,6 @@ document.addEventListener('click', async e => {
 });"""
 
 
-def view_switch(on):
-    """Card / Web / Wall. The grading page has the same one in the same spot."""
-    return '<div class="vsw" id="views" role="group" aria-label="View">%s</div>' % "".join(
-        '<button data-go="%s"%s aria-pressed="%s" title="%s">%s</button>' % (
-            k, ' class="on"' if k == on else "", "true" if k == on else "false", tip, label)
-        for k, label, tip in (("seed", "Card", "One film at a time"), ("web", "Web", "Follow what a film stirs up"),
-                              ("wall", "Wall", "The same matches as a grid")))
-
-
 HEAD = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -91,16 +84,14 @@ button,input,textarea{font:inherit;color:inherit}
 .mark{font:700 13px/1 var(--bill);letter-spacing:.32em;text-transform:uppercase;text-decoration:none}
 .back{font-size:13px;color:var(--mute);text-decoration:none}
 .back:hover{color:var(--ink)}
-.vsw{flex:none;display:inline-flex;height:32px;border:1px solid var(--line);border-radius:16px;padding:2px;background:var(--bg)}
-.vsw button{border:0;background:none;border-radius:13px;padding:0 13px;font:600 12px/1 var(--bill);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);cursor:pointer;white-space:nowrap}
-.vsw button:hover{color:var(--ink)}.vsw button.on{background:var(--acc-soft);color:var(--acc)}
-/* Same header heights as the grading page, so the view switch never moves. */
+__VIEW_CSS__/* Same header heights as the grading page, so the view switch never moves. */
 .hd2{position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 .hd2 .top{height:56px;padding:0 max(16px,3vw);border:0}
-.vrow{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-height:43px;padding:0 max(16px,3vw)}.vrow .vsw{margin-left:auto}
+.vrow{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-height:43px;padding:0 max(16px,3vw)}.vrow{position:relative}.vrow .flt,.vrow .flt[hidden]+.vsw{margin-left:auto}
 .vl{flex:1;display:flex;align-items:center;gap:10px}.vl[hidden]{display:none}.vl b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vl .sub{margin:0;white-space:nowrap}
 .vl input[type=text]{flex:0 1 300px;height:32px;padding:0 12px}.vl .cta{flex:none;height:32px;padding:0 16px;font-size:12px;letter-spacing:.12em}.vl .linkish{flex:none}
 .vrow .err{flex-basis:100%;margin:0 0 8px}.vrow .err:empty{display:none}
+.me{flex:none;width:36px;height:36px;display:grid;place-items:center;overflow:hidden;border:1px solid var(--line);border-radius:50%;font:500 15px/1 var(--bill);text-decoration:none}.me:hover{border-color:var(--acc)}.me img{width:100%;height:100%;object-fit:cover;display:block}
 .tr-r{margin-left:0;display:flex;align-items:center;gap:16px}
 .undoi{flex:none;width:36px;height:36px;display:grid;place-items:center;padding:0;background:none;border:1px solid var(--line);border-radius:50%;color:var(--ink);cursor:pointer;transition:border-color .15s,color .15s,opacity .15s}
 .undoi svg{width:17px;height:17px;transition:transform .25s}
@@ -260,7 +251,7 @@ details.mood[open] summary{margin-bottom:14px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
-"""
+""".replace("__VIEW_CSS__", viewbar.CSS)
 
 NEW_PROFILE = HEAD + r"""<body>
 <div class="top"><a class="mark" href="/">Cinescope</a></div>
@@ -309,7 +300,7 @@ $('#pname').focus();
 """
 
 START = HEAD + r"""<body>
-<div class="hd2"><div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button></span></div>
+<div class="hd2"><div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button>__ME__</span></div>
 <div class="vrow"><div class="vl" id="keep" hidden><input type="text" id="name" maxlength="48" autocomplete="off" spellcheck="false" aria-label="Pool name" placeholder="Name this pool"><button class="cta" id="go">Keep this pool</button><span class="sub" id="keeph"></span></div>__SWITCH__<div class="err" id="err"></div></div></div>
 <main class="wide">
   <div id="pick">
@@ -368,6 +359,9 @@ const LEAN = [['0', 'Either', 0], ['gems', 'Hidden gems', 0.4], ['crowd', 'Crowd
 
 // ---- the same two-key grammar as the grading page ----------------------------
 __VERDICT_JS__
+__FILTER_JS__// The mini-reel deals again when a filter changes. No counts here.
+const decadeLeft = () => null;
+function onCut(){ if(S.stage !== 'reel') return; S.queue = []; S.shown = S.pending = S.sugg = null; drawReel(); refresh(); }
 const doc = (side, lv) => side === 'R' ? {status: 'seen', rating: lv, interest: null, never: false}
   : lv === 'nv' ? {status: 'unseen', never: true, interest: null, rating: null} : {status: 'unseen', interest: lv, never: false, rating: null};
 
@@ -577,7 +571,7 @@ async function refresh(){
   if(!ready()){ S.sugg = null; seq++; localCrit(); $('#tuned').hidden = true; drawWall(); return; }
   const my = ++seq, reel = S.stage === 'reel';
   const r = await post(API + '/intake', {
-    text: $('#want').value.trim(), seeds: S.seeds.map(f => f.slug), removed: [...S.removed], picks: S.picks, reel,
+    text: $('#want').value.trim(), seeds: S.seeds.map(f => f.slug), removed: [...S.removed], picks: S.picks, reel, cut: reel ? cutBody() : null,
     exclude: reel ? [...S.passed, ...Object.keys(S.verdicts)] : [...S.seen, ...S.passed],
     signals: S.order.map(s => [s, feeling(S.verdicts[s])]), feelings: told() ? S.web.beliefs : {}});
   if(my !== seq) return;
@@ -601,6 +595,7 @@ const taken = t => D.titles.some(x => x.toLowerCase() === t.toLowerCase());
 // ---- the mini-reel --------------------------------------------------------------
 function show(stage){
   S.stage = stage;
+  paintFilters(stage === 'reel');
   $('#pick').hidden = stage !== 'pick'; $('#keep').hidden = $('#reel').hidden = $('#undo').hidden = stage !== 'reel';
   S.pending = null; S.shown = null; S.queue = [];
   scrollTo(0, 0);
@@ -623,7 +618,7 @@ function drawReel(){
         <div class="next" aria-hidden="true">${S.queue.filter(x => !S.verdicts[x.slug] && x.poster).slice(0, 5).map(x => `<i style="background-image:url('${esc(x.poster)}')"></i>`).join('')}</div>
         <button class="cta" id="again">Deal 12 more &rarr;</button>${links}</div>`
       : S.fetching || !S.sugg ? `<div class="wait"><p><span class="spin"></span>Finding films next to ${esc(S.seeds.map(x => x.title).join(', '))}…</p>${links}</div>`
-      : `<div class="wait"><p>${S.offline ? 'Letterboxd isn’t answering, so there’s nothing new to show yet.' : 'That’s everything close to these for now. Keeping the pool searches much further.'}</p>${links}</div>`;
+      : `<div class="wait"><p>${S.offline ? 'Letterboxd isn’t answering, so there’s nothing new to show yet.' : cutOn() ? NOFIT : 'That’s everything close to these for now. Keeping the pool searches much further.'}</p>${links}</div>`;
     return;
   }
   const fresh = S.shown !== f.slug;
@@ -781,10 +776,11 @@ def new_profile(scales):
     return NEW_PROFILE.replace("__TITLE__", "New profile").replace("__DATA__", _data({"scales": scales}))
 
 
-def start(profile, titles, back, scale, starters, draft=None):
-    return START.replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", view_switch("seed")).replace("__VERDICT_JS__", VERDICT_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
+def start(profile, titles, back, scale, starters, gem_max=0, draft=None):
+    from profile_page import badge
+    return START.replace("__ME__", badge(profile)).replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", viewbar.switch("seed")).replace("__VERDICT_JS__", VERDICT_JS).replace("__FILTER_JS__", viewbar.PAGE_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
         "profile": profile, "titles": titles, "back": back, "scale": scale,
-        "starters": starters, "draft": draft}))
+        "starters": starters, "gem_max": gem_max, "draft": draft}))
 
 
 def building(profile, pool, has_seeds, back, back_label):

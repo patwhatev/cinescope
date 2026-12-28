@@ -136,6 +136,22 @@ try{
   ok('keeping it opens a reel', await until(() => js("location.pathname==='/p/tester/from-the-web/'&&!!document.querySelector('.focus')"), 20000));
   const kept = path.join(app, 'profiles/tester/pools/from-the-web'); ok('the note is saved with the pool', fs.existsSync(kept + '/notes.json') && fs.readFileSync(kept + '/notes.json', 'utf8').includes('lonely'));
 
+  console.log('\nFilters in every view');
+  const all = Object.fromEntries(fs.readFileSync(path.join(app, 'data/films.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(f => [f.slug, {year: +f.year, count: f.rating_count}]));
+  const fits = (l, f) => l.length > 0 && l.every(s => f(all[s])), onWeb = async () => (await web()).filter(Boolean).flatMap(t => t[1]), onWall = () => js("[...document.querySelectorAll('.wall .tile[data-slug]')].map(t=>t.dataset.slug)");
+  await js("sessionStorage.setItem('cinescope-view','web')"); await open('/p/tester/new?view=web', '[data-st]'); ok('no filters before there is anything to filter', await js("document.querySelector('#flt').hidden")); await click('[data-st="0"]'); await idle(); await until(() => has('#web .nd.f'));
+  const n1 = await js('S.reacts.length'); await click('#flt .fbtn'); ok('Filters opens on the web, with counts', await has('.fbody [data-a=gems]') && await js("document.querySelectorAll('.fbody [data-a=dec] small').length===9"));
+  await click('.fbody [data-a=gems][data-v="1"]'); await sleep(60); await idle(); ok('the web shows only rare gems', fits(await onWeb(), rare), (await onWeb()).join()); ok('and what you said stays', await js('S.reacts.length') === n1);
+  await click('.fbody [data-a=dec][data-v="1990"]'); await sleep(60); await idle(); ok('and only the 1990s', fits(await onWeb(), f => rare(f) && dec(1990)(f)), (await onWeb()).join());
+  await press('Escape'); ok('Esc folds it away, web still there', !await has('.fbody') && await has('#web .nd.f'));
+  await press('z'); await sleep(60); await idle(); if(await js('S.reacts.length') < n1){ await click('[data-st="0"]'); await sleep(60); await idle(); } ok('undo never brings back a film the filters hide', fits(await onWeb(), f => rare(f) && dec(1990)(f)), (await onWeb()).join());
+  await click('#views [data-go=wall]'); await until(async () => (await onWall()).length > 0); ok('the wall has the same filters on', fits(await onWall(), f => rare(f) && dec(1990)(f)) && (await text('.fbtn')).includes('2'), (await onWall()).join());
+  await press('g'); await sleep(60); await idle(); ok('G works here too', fits(await onWall(), dec(1990)) && (await onWall()).some(s => !rare(all[s])));
+  await click('#views [data-go=seed]'); await until(() => js("document.readyState==='complete'&&typeof current==='function'&&!!current()")); ok('the card has them on as well', await js("(()=>{const y=+current().year;return y>=1990&&y<2000})()") && await js("S.queue.every(f=>+f.year>=1990&&+f.year<2000)"));
+  await click('#flt .fbtn'); await click('.fbody [data-a=dec][data-v="1980"]'); await click('.fbody [data-a=dec][data-v="1990"]'); await until(() => js('!!current()')); ok('changing them there deals again', await js("S.queue.length>0&&S.queue.every(f=>+f.year>=1980&&+f.year<1990)"));
+  await click('.fbody [data-a=nofilter]'); await until(() => js('!!current()')); await press('Escape'); ok('clearing works', await js("!cutOn()&&!document.querySelector('.fbtn b')"));
+  await sleep(700); for(const d of (await (await fetch(base + '/api/p/tester/pools')).json()).drafts) await fetch(base + '/api/p/tester/drafts/' + d.id + '/delete', {method: 'POST', body: '{}'}).then(r => r.text());   // read replies, or node's fetch can crash
+
   console.log('\nSwitching between seed & grade and the web');
   const go = async v => { await click(`#views [data-go=${v}]`); if(!await until(() => js(`document.readyState==='complete'&&!!document.querySelector('#views [data-go=${v}].on')`))) throw Error('did not switch to ' + v); await sleep(150); };
   const drafts = async () => (await (await fetch(base + '/api/p/tester/pools')).json()).drafts;
@@ -196,8 +212,43 @@ try{
   for(let i = 1; i < 12; i++){ await until(() => js('!!current()')); await js("key('ArrowLeft');key('ArrowRight')"); }
   ok('after 12, "Deal 12 more" is the main button', await until(() => has('#again.cta')));
 
+  console.log('\nYour profile');
+  const pic = await js("(()=>{const c=document.createElement('canvas');c.width=600;c.height=300;const x=c.getContext('2d');x.fillStyle='#f00';x.fillRect(0,0,300,300);x.fillStyle='#00f';x.fillRect(300,0,300,300);return c.toDataURL('image/png').split(',')[1]})()");
+  const png = path.join(tmp, 'me.png'), junk = path.join(tmp, 'junk.png'); fs.writeFileSync(png, Buffer.from(pic, 'base64')); fs.writeFileSync(junk, 'not a picture');
+  const give = async f => { const {result: {root}} = await cmd('DOM.getDocument'), {result: {nodeId}} = await cmd('DOM.querySelector', {nodeId: root.nodeId, selector: '#file'}); await cmd('DOM.setFileInputFiles', {nodeId, files: [f]}); };
+  const color = () => js("[...document.querySelector('#crop').getContext('2d').getImageData(200,200,1,1).data].slice(0,3).map(v=>v>128?1:0).join('')"), saved = () => until(async () => await text('#done') === 'Saved');
+  const file = path.join(app, 'profiles/tester/avatar.jpg'), pj = () => prof('profile.json'), pools0 = JSON.stringify(pj().pools), api = '/api/p/tester/';
+  await (await fetch(base + '/api/profiles', {method: 'POST', body: JSON.stringify({name: 'alex'})})).text();
+  await open('/p/tester/both-ways/', '.focus'); ok('a letter until there is a picture', (await text('#b-prof')) === 'T'); await click('#b-prof'); await until(() => has('#pop.open .gear')); ok('every account has a gear', await js("document.querySelectorAll('#pop .prow').length===2&&[...document.querySelectorAll('#pop .prow')].every(r=>r.querySelector('.gear').getBoundingClientRect().left>=r.querySelector('.opt').getBoundingClientRect().right)"));
+  await click('#pop .gear[href="/p/alex/profile"]'); await until(() => js("location.pathname==='/p/alex/profile'&&!!document.querySelector('#save')")); await js("document.querySelector('#pname').focus()"); await cmd('Input.insertText', {text: 'Alexa'}); await click('#save'); await saved();
+  ok('it edits that account, not yours', JSON.parse(fs.readFileSync(path.join(app, 'profiles/alex/profile.json'))).title === 'Alexa' && !('title' in pj())); await click('#back'); ok('and Back returns you to your own page', await until(() => js("location.pathname==='/p/tester/both-ways/'&&!!document.querySelector('.focus')")));
+  await click('#b-prof'); await until(() => has('#pop.open .gear')); await click('#pop .gear[href="/p/tester/profile"]');
+  ok('your own gear leads to your profile', await until(() => js("location.pathname==='/p/tester/profile'&&!!document.querySelector('#save')"))); ok('nothing to save yet', await js("document.querySelector('#save').disabled"));
+  await give(junk); ok('a file that isn’t a picture is refused', await until(async () => /JPEG or PNG/.test(await text('#err'))));
+  await give(png); ok('a picture shows in the circle', await until(() => js("!document.querySelector('#crop').hidden")));
+  const zoom = v => js(`(()=>{const z=document.querySelector('#zoom');z.value=${v};z.dispatchEvent(new Event('input'));return x})()`);
+  const x1 = await zoom(1); await zoom(3); const old = await js('window.was=img,1'); await give(png); await until(() => js('img!==window.was')); ok('a second picture starts unzoomed', old && Math.abs(await zoom(1) - x1) < 1);
+  await js("document.querySelector('#crop').focus()"); for(let i = 0; i < 4; i++) await press('ArrowRight'); ok('and can be moved', await color() === '100', await color());
+  await js("document.querySelector('#pname').focus()"); await cmd('Input.insertText', {text: 'Terry <b>'}); await click('#save'); ok('saving works', await saved(), await text('#err'));
+  ok('the picture is a small jpeg in the profile', fs.existsSync(file) && fs.readFileSync(file).subarray(0, 3).toString('hex') === 'ffd8ff' && fs.statSync(file).size < 200000); ok('the name is saved and pools are untouched', pj().title === 'Terry <b>' && pj().name === 'tester' && JSON.stringify(pj().pools) === pools0);
+  const shows = sel => until(() => js(`(()=>{const i=document.querySelector('${sel} img');return !!i&&i.complete&&i.naturalWidth===400})()`), 4000);
+  for(const [p, sel] of [['/p/tester/both-ways/', '#b-prof'], ['/p/tester/', '#b-prof'], ['/p/tester/both-ways/web', '#me'], ['/p/tester/new', '#me'], ['/p/tester/new?view=web', '#me'], ['/p/tester/pools', '#me']]){ await open(p, sel); ok('the picture shows on ' + p, await shows(sel) && await js(`document.querySelector('${sel}').title==='Terry <b>'`)); }
+  const bad = await fetch(base + api + 'avatar', {method: 'POST', body: '<svg onload=alert(1)>'}); await bad.text(); const cross = await fetch(base + api + 'avatar', {method: 'POST', headers: {Origin: 'http://evil.test'}, body: 'x'}); await cross.text();
+  ok('the server takes only jpegs, only from its own pages', bad.status === 400 && cross.status === 403);
+  await open('/p/tester/profile', '#pic'); await click('#drop'); await js("document.querySelector('#pname').value='';document.querySelector('#pname').dispatchEvent(new Event('input'))"); ok('nothing goes until you save', fs.existsSync(file)); await click('#save'); await saved();
+  ok('removing both goes back to the letter', !fs.existsSync(file) && !('title' in pj())); await open('/p/tester/both-ways/', '.focus'); ok('in the header too', await until(async () => (await text('#b-prof')) === 'T'));
+
+  console.log('\nPages built by an older version');   // not both-ways: its first crawl is still going, and that rebuilds it
+  const st = await (await fetch(base + '/api/p/tester/reweigh')).json(); console.log('     crawling:', st.running && st.pool, 'waiting:', st.queued.join());
+  for(const [f, p] of [['pools/quiet/dailies.html', 'quiet/'], ['dailies.html', '']]){
+    const at = path.join(app, 'profiles/tester', f), was = fs.readFileSync(at, 'utf8'), tag = /<meta name="cinescope-ui" content="\w+">\n/, when = t => t.match(/"built_at": (\d+)/)[1];
+    fs.writeFileSync(at, was.replace(tag, '').replace(/id="flt"/, 'id="oldflt"')); const now = await (await fetch(base + '/p/tester/' + p)).text();
+    ok('are rebuilt when opened: /p/tester/' + p, tag.test(now) && now.includes('id="flt"') && !now.includes('oldflt')); ok('as the same cut', +when(now) <= +when(was) && now.match(/"iteration": "[^"]*"/)[0] === was.match(/"iteration": "[^"]*"/)[0]);
+    const t = fs.statSync(at).mtimeMs; await (await fetch(base + '/p/tester/' + p)).text(); ok('just once', fs.statSync(at).mtimeMs === t);
+  }
+
   console.log('\nOther pages');
-  ok('old /try links lead to the web', (await fetch(base + '/p/tester/try/call')).url.endsWith('/new?view=web'));
+  ok('old /try links lead to the web', (await fetch(base + '/p/tester/try/call').then(async r => (await r.text(), r))).url.endsWith('/new?view=web'));
   for(const [p, sel] of [['/p/tester/pools', '.pc'], ['/new', 'input']]){ await open(p, 'body'); ok(p, await until(() => has(sel))); }
   ok('no script errors anywhere', !errors.length, errors.join('\n'));
 }catch(e){ fails++; console.error('CRASH', e.message); }

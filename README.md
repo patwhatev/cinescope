@@ -177,7 +177,8 @@ shows where it is and lets you tick more. Judging a film again in a different
 pool's reel adds it to that pool as well.
 
 People work the same way: the circle at top right lists profiles and has
-**New profile**. Each keeps its own verdicts, pools and star scale. There are
+**New profile**. The gear beside each one sets the name they go by and a picture.
+Each keeps its own verdicts, pools and star scale. There are
 no logins.
 
 <p>
@@ -240,7 +241,7 @@ seed in three presses.
 | Tab | skip for now |
 | Z / Backspace | undo, same as the circular arrow beside the film's title. It goes back up to 30 steps and survives a reload |
 | Esc | cancel a half-made verdict |
-| G | rare gems only / any and all |
+| G | rare gems only / any and all, in every view |
 | R | live re-rank on / off |
 | ⌘K | jump to any pool, genre, profile, tab or film |
 | ? | every key, and the tour |
@@ -252,9 +253,10 @@ can confirm or break a hunch while it's fresh. The new order only lives in
 the page; the next recut replaces it. Press **R** (or click the
 per-minute counter) to turn it off.
 
-**Filters**, beside the film's title, opens **Rare gems** (films few people
+**Filters**, beside the Card / Web / Wall switch, works in all three views and
+remembers your choice. It opens **Rare gems** (films few people
 have rated) and the decades, from pre-1950 to the 2020s. Pick any number of
-decades. Each shows how many films are left to grade.
+decades. Each shows how many films are left.
 
 **Card, Web, Wall**, at the top right of every page you grade on, switches
 between one film at a time, the related web and the Wall.
@@ -465,9 +467,11 @@ pipeline/
   profiles.py        CLI: profiles, pools, seeds, assignment
   intake.py          new-pool intake: films + words -> matches, criteria; drafts
   intake_page.py     the start-a-pool, new-profile and first-cut progress pages
+  viewbar.py         the Card / Web / Wall switch and Filters, shared by every view
   web_page.py        the related web and the Wall, the other view of start-a-pool
   poolops.py         rename / order / archive / delete pools, film membership
   pools_page.py      the Pools page
+  profile_page.py    your name and picture
   fetch.py parse.py resolve.py   letterboxd fetch / parse / title -> slug
   crawl.py           4-phase pool construction (seeds -> depth 1 -> depth 2 -> people)
   score.py           the four channels

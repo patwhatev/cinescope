@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
 import fetch_posters
 import pools
+import viewbar
 
 ITER = os.environ.get("ITER", "")
 MODE = os.environ.get("MODE", "local")
@@ -74,9 +75,8 @@ def pool_cards(P, recs, rows, assignment, poster_dir, top, with_triage=True):
     # Rare gems and single decades would run dry on the reel alone, so the
     # next-best films that fit them ride along, shown only when one is on.
     have = {f["slug"] for f in selected + triage}
-    few = cfg.get("gem_max_rating_count") or 0
-    rare = lambda f: 0 < (f.get("rating_count") or 0) < few
-    decade = lambda f: max(1940, int(f.get("year") or 0) // 10 * 10) if int(f.get("year") or 0) else None
+    rare = lambda f: common.is_gem(f, cfg)
+    decade = common.decade
     judged = {s for s, r in rows.items() if common.verdict(r)}   # scores can predate these
     spare = [f for f in S["films"] if f["slug"] not in judged and f["slug"] not in have]
     n, extra, took = cfg.get("filter_reserve", 0), set(), {}
@@ -171,6 +171,8 @@ def main():
 
     backend_js = LOCAL_BACKEND_JS if MODE == "local" else ARTIFACT_BACKEND_JS
     html = (HTML_TEMPLATE
+            .replace("__UI__", common.ui_version())
+            .replace("__VIEW_CSS__", viewbar.CSS).replace("__VIEW_JS__", viewbar.JS)
             .replace("__DATA_JSON__", data_json)
             .replace("__BACKEND_JS__", backend_js))
 
@@ -208,6 +210,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="cinescope-ui" content="__UI__">
 <title>Cinescope</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -269,10 +272,7 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 9
   display:grid;place-items:center;padding:0 5px}
 .recut .ring{width:16px;height:16px}
 .avatar{flex:none;width:36px;height:36px;border-radius:50%;background:var(--fill);font-weight:700;font-size:14px}
-.vsw{flex:none;display:inline-flex;height:32px;border:1px solid var(--line);border-radius:16px;padding:2px;background:var(--bg)}
-.vsw button{border:0;background:none;border-radius:13px;padding:0 13px;font:600 12px/1 var(--bill);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);cursor:pointer;white-space:nowrap}
-.vsw button:hover{color:var(--ink)}.vsw button.on{background:var(--acc-soft);color:var(--acc)}
-.tabrow{display:flex;align-items:center;gap:14px;height:43px;padding-right:max(16px,3vw)}
+__VIEW_CSS__.tabrow{position:relative;display:flex;align-items:center;gap:14px;height:43px;padding-right:max(16px,3vw)}
 .tabs{flex:1;display:flex;gap:22px;padding:0 max(16px,3vw);position:relative;overflow-x:auto;scrollbar-width:none}
 .tabs button{padding:10px 0 12px;font-weight:600;font-size:14px;color:var(--mute);white-space:nowrap;transition:color var(--t1)}
 .tabs button.on{color:var(--ink)}
@@ -366,14 +366,6 @@ main{padding:0 max(16px,3vw) 80px}
 .focus .ps img{transition:none}
 .fhd{display:flow-root}.tools{float:right;position:relative;z-index:6;display:grid;justify-items:end;gap:8px;margin:0 0 12px 24px}
 .cast{margin:-4px 0 12px;font-size:15px;font-weight:600}
-.flt{position:relative}.fbtn{display:flex;align-items:center;gap:7px;height:34px;padding:0 14px;border:1px solid var(--line);border-radius:17px;font:600 12px/1 var(--bill);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
-.fbtn:hover,.fbtn[aria-expanded=true]{color:var(--ink);border-color:#4a4844}.fbtn.on{border-color:var(--acc);color:var(--ink)}.fbtn b{display:grid;place-items:center;min-width:17px;height:17px;border-radius:9px;background:var(--acc);color:var(--on-acc);font-size:11px;letter-spacing:0}
-.fbtn svg{width:10px;height:10px;opacity:.6;transition:transform .2s}.fbtn[aria-expanded=true] svg{transform:rotate(180deg)}
-.fbody{position:absolute;right:0;top:calc(100% + 8px);z-index:6;width:min(330px,calc(100vw - 32px));padding:4px 16px 16px;background:#0b0b0a;border:1px solid var(--line);border-radius:6px;box-shadow:0 18px 40px rgb(0 0 0/.7);text-align:left}
-.empty .fbody{right:auto;left:0}.fbody h6{margin:14px 0 8px;font:600 11px/1.2 var(--bill);letter-spacing:.18em;text-transform:uppercase;color:var(--mute)}.fbody h6 small{font:400 12px var(--font);letter-spacing:0;text-transform:none;margin-left:6px}
-.decs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.decs button{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:4px;font:600 13px/1.2 var(--bill);letter-spacing:.04em}.decs small{font:400 11px var(--font);letter-spacing:0;color:var(--mute)}
-.decs button:hover:not(:disabled){border-color:#4a4844}.decs button.on{border-color:var(--acc);background:var(--acc-soft);color:var(--acc)}.decs button:disabled{opacity:.35;cursor:default}
-.linkbtn{margin-top:14px;font-size:13px;color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .lhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px 24px;max-width:860px;padding-top:20px}.lhead .intro{margin:0;flex:1 1 320px}.lhead .cut{flex:none}.lhead+.list{padding-top:12px}.lvl{color:var(--ink)}.lvl.pos{color:var(--acc)}
 .recut.ready{box-shadow:var(--glow)}
 .cut{display:inline-flex;border:1px solid var(--line);border-radius:18px;padding:2px;overflow:visible}
@@ -510,7 +502,9 @@ header{background:rgb(5 5 5/.86);border-bottom:1px solid #1a1a1a;box-shadow:0 1p
 .pick,.ghostbtn,.avatar{background:transparent;border:1px solid var(--line);font-family:var(--bill);text-transform:uppercase;letter-spacing:.1em;font-weight:500;font-size:13px}
 .pick:hover,.ghostbtn:hover{background:var(--fill2)}
 .pick small{font-family:var(--bill);letter-spacing:.08em;font-size:12px}
-.avatar{font-size:15px}
+.avatar{font-size:15px;overflow:hidden;padding:0}.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.prow{display:flex;align-items:center;gap:4px}.prow .opt{flex:1}.gear{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:4px;color:var(--mute)}.gear:hover{background:var(--fill);color:var(--acc)}.gear svg{width:18px;height:18px}
+.pav{flex:none;width:30px;height:30px;display:grid;place-items:center;overflow:hidden;border:1px solid var(--line);border-radius:50%;font:500 13px/1 var(--bill)}.pav img{width:100%;height:100%;object-fit:cover;display:block}.opt.on .pav{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .recut{background:var(--silver);color:#0a0a0a;font-family:var(--bill);text-transform:uppercase;letter-spacing:.14em;font-weight:600;font-size:13px;
   box-shadow:inset 0 1px 0 #fff,0 0 0 1px #000,0 6px 20px -8px rgb(255 255 255/.25)}
 .recut .ct{box-shadow:var(--glow);font-family:var(--font);letter-spacing:0}
@@ -735,7 +729,7 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
 .ta-opts b{font:600 11px var(--bill);letter-spacing:.1em;text-transform:uppercase;border:1px solid #2a2926;border-radius:3px;padding:6px 8px}
 .ta-opts b.on{border-color:var(--acc);background:var(--acc-soft)}
 .ta-opts small{display:block;font:400 10px var(--font);letter-spacing:0;text-transform:none;color:var(--mute)}
-.ta-flow .av{width:22px;height:22px;border-radius:50%;border:1px solid #3a3936;display:inline-grid;place-items:center;font:700 11px var(--font);color:var(--ink);flex:none}
+.ta-flow .av img{width:100%;height:100%;object-fit:cover;display:block}.ta-flow .av{overflow:hidden;width:22px;height:22px;border-radius:50%;border:1px solid #3a3936;display:inline-grid;place-items:center;font:700 11px var(--font);color:var(--ink);flex:none}
 .ta-swap{display:flex;align-items:center;gap:10px}
 .ta-swap .av{width:30px;height:30px;font-size:13px}
 .ta-swap .av.on{border-color:var(--acc);box-shadow:var(--glow)}
@@ -779,7 +773,7 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
     <button class="recut" id="b-recut" hidden></button>
     <button class="avatar" id="b-prof" aria-label="Switch profile"></button>
   </div>
-  <div class="tabrow"><nav class="tabs" id="tabs"></nav><div class="vsw" id="views" role="group" aria-label="View" hidden></div></div>
+  <div class="tabrow"><nav class="tabs" id="tabs"></nav><div class="flt" id="flt" hidden></div><div class="vsw" id="views" role="group" aria-label="View" hidden></div></div>
   <div class="rc" id="rc"><div><div class="in" id="rc-in"></div></div></div>
   <div class="chips" id="chips"></div>
 </header>
@@ -864,15 +858,14 @@ const st = slug => grades[slug] || normalize({});
 const done = g => (g.status === 'seen' && !!g.rating) || (g.status === 'unseen' && !!(g.interest || g.never));
 const bucketOf = g => BUCKETS.find(b => b.test(g));
 
-const DECADES = [[1940, 'Pre-1950'], ...[1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020].map(y => [y, y + 's'])];
-const S = {
+__VIEW_JS__const S = {
   tab: 'grade', gems: false, decs: new Set(), fopen: false, love: false, skipped: new Set(), genres: new Set(), order: FILMS.map(f => f.slug),
   pending: null, pendingFor: null, last: null, echo: '', moved: new Set(), sel: null, wl: null,
   recut: null, history: [], times: [], lastWrite: 0, inflight: 0, profiles: null,
   shownFor: null, shownAt: 0, rerank: true, tour: null,
 };
 try{ S.rerank = localStorage.getItem('cinescope-rerank') !== '0'; }catch(e){}
-try{ const c = JSON.parse(localStorage.getItem('cinescope-cuts:' + DATA.profile)) || {}; S.gems = !!DATA.gem_max && !!c.gems; S.decs = new Set((c.decs || []).filter(d => DECADES.some(x => x[0] === d))); }catch(e){}
+Object.assign(S, readCut(DATA.profile, DATA.gem_max));
 try{ S.love = localStorage.getItem('cinescope-love') === '1'; }catch(e){}
 const inGenre = f => !S.genres.size || f.genres.some(g => S.genres.has(g));
 // Rare gems: only films few people have rated. Decades: only films from the
@@ -981,8 +974,8 @@ function renderHeader(){
   bp.innerHTML = `${esc(HERE())} <small>${queue().length} to grade</small>${switchable ? chev : ''}`;
   bp.classList.toggle('static', !switchable);
   $('#b-genre').innerHTML = `${S.genres.size ? (S.genres.size === 1 ? esc([...S.genres][0]) : S.genres.size + ' genres') : 'All genres'}${chev}`;
-  $('#b-prof').textContent = DATA.profile.charAt(0).toUpperCase();
-  $('#b-prof').title = DATA.profile;
+  const who = me(), bf = $('#b-prof'); if(bf.dataset.f !== who.title + who.avatar){ bf.dataset.f = who.title + who.avatar; bf.innerHTML = face(who); }
+  bf.title = who.title;
   const rc = $('#b-recut');
   rc.hidden = !LOCAL;
   const fresh = S.recut && S.recut.done;
@@ -999,6 +992,7 @@ function renderHeader(){
     ['sort', 'Sort', graded().length], ['reel', 'Reel', FILMS.filter(f => inGenre(f) && inCut(f) && !f.triage).length]];
   $('#tabs').innerHTML = tabs.map(([k, l, c]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}<span>${c}</span></button>`).join('') + `<span class="bar" id="tabbar"></span>`;
   requestAnimationFrame(placeBar);
+  const ft = $('#flt'); ft.hidden = S.tab !== 'grade' && S.tab !== 'reel'; ft.innerHTML = filterBox();
   const vs = $('#views'); vs.hidden = !LOCAL;
   vs.innerHTML = [['card', 'Card', 'One film at a time'], ['web', 'Web', 'Find films through what this pool feels like'], ['wall', 'Wall', 'The same matches as a grid']].map(([v, l, t]) => `<button data-a="view" data-v="${v}" class="${v === 'card' && S.tab === 'grade' ? 'on' : ''}" aria-pressed="${v === 'card' && S.tab === 'grade'}" title="${t}">${l}</button>`).join('');
   $('#chips').innerHTML = [...S.genres].map(g => `<button class="chip" data-a="ungenre" data-g="${esc(g)}">${esc(g)}</button>`).join('');
@@ -1022,14 +1016,9 @@ function armFor(f){
   const g = st(f.slug);
   S.pending = g.status === 'seen' ? 'R' : g.status === 'unseen' ? 'L' : null;
 }
-function filterBox(){
-  const n = +S.gems + S.decs.size;
-  const left = d => FILMS.filter(f => inGenre(f) && decOf(f) === d && (!S.gems || isGem(f)) && !done(st(f.slug))).length;
-  const gems = DATA.gem_max ? `<h6>How well known</h6><span class="cut" role="group" aria-label="How well known">${[[1, 'Rare gems', `Only films rated by fewer than ${DATA.gem_max.toLocaleString()} people (G)`], [0, 'Any / all', 'Big films and small ones (G)']].map(([v, l, t]) => `<button data-a="gems" data-v="${v}" class="${+S.gems === v ? 'on' : ''}" aria-pressed="${+S.gems === v}" title="${t}">${l}</button>`).join('')}</span>` : '';
-  const decs = `<h6>Decade <small>pick any number</small></h6><div class="decs">${DECADES.map(([d, l]) => { const c = left(d), on = S.decs.has(d); return `<button data-a="dec" data-v="${d}" class="${on ? 'on' : ''}" aria-pressed="${on}" ${c || on ? '' : 'disabled'}>${l}<small>${c}</small></button>`; }).join('')}</div>`;
-  return `<div class="flt"><button class="fbtn ${n ? 'on' : ''}" data-a="filters" aria-expanded="${S.fopen}">Filters${n ? ` <b>${n}</b>` : ''}${chev}</button>${S.fopen ? `<div class="fbody">${gems}${decs}${n ? '<button class="linkbtn" data-a="nofilter">Clear filters</button>' : ''}</div>` : ''}</div>`;
-}
-function keepCuts(){ try{ localStorage.setItem('cinescope-cuts:' + DATA.profile, JSON.stringify({gems: S.gems, decs: [...S.decs]})); }catch(e){} }
+const filterBox = () => filterHtml({gems: S.gems, decs: S.decs, open: S.fopen, max: DATA.gem_max},
+  d => FILMS.filter(f => inGenre(f) && decOf(f) === d && (!S.gems || isGem(f)) && !done(st(f.slug))).length);
+function keepCuts(){ writeCut(DATA.profile, S); }
 // A filter deals again from the best match down. Skipped films wait at the end.
 function redeal(){
   keepCuts();
@@ -1057,7 +1046,7 @@ function focusCard(f, q){
     <div style="position:relative">${poster(f, 'fetchpriority="high"')}</div>
     <div class="side">
       <div class="fhd">
-        <div class="tools">${filterBox()}${undoBtn()}</div>
+        <div class="tools">${undoBtn()}</div>
         <p class="kick"><b>${q.length} to grade</b>${f.score != null && !f.explore ? `<span>match ${f.score.toFixed(1)}</span>` : ''}${notes.map(n => `<span>${n}</span>`).join('')}</p>
         <h1 class="t">${esc(f.title)}</h1>
         <p class="meta">${metaLine(f)}</p>
@@ -1072,9 +1061,9 @@ function viewGrade(){
   const q = queue();
   if(!FILMS.length) return `<div class="empty"><b>No films in this reel.</b>Run the pipeline for this pool first.</div>`;
   if(!q.length && (S.gems || S.decs.size)) return `<div class="empty"><b>None of these left.</b>You’ve graded every ${S.gems ? 'little-seen ' : ''}film${S.decs.size ? ' from ' + DECADES.filter(([d]) => S.decs.has(d)).map(x => x[1].toLowerCase()).join(', ') : ''}${S.genres.size ? ' in these genres' : ' in this reel'}. Recut for more, or change your filters.
-    <div class="row">${filterBox()}<button class="pill" data-a="nofilter">Clear filters</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}${undoBtn()}</div></div>`;
+    <div class="row"><button class="pill" data-a="nofilter">Clear filters</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}${undoBtn()}</div></div>`;
   if(!q.length) return `<div class="empty"><b>Reel graded.</b>Every film${S.genres.size ? ' in these genres' : ''} has a verdict. Sort the groups if you like, then recut for a fresh reel.
-    <div class="row">${filterBox()}<button class="pill" data-tab="sort">Sort verdicts</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}${undoBtn()}</div></div>`;
+    <div class="row"><button class="pill" data-tab="sort">Sort verdicts</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}${undoBtn()}</div></div>`;
   return `${hud()}<div class="stage" id="stage">${focusCard(q[0], q)}</div>`;
 }
 function verdictTag(f){
@@ -1323,7 +1312,7 @@ async function openPop(kind){
     await profiles();
     const ps = livePools();
     const opts = (ps.length > 1 ? [{name: 'mix', description: 'Every pool, interleaved'}] : []).concat(ps);
-    h = `<h6>Pools for ${esc(DATA.profile)}</h6>` + opts.map(p => `<button class="opt ${p.name === DATA.pool ? 'on' : ''}" data-a="pool" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${p.name === 'mix' ? 'Mix' : esc(p.title || p.name)}</b><em>${esc(p.description || '')}</em></span></button>`).join('')
+    h = `<h6>Pools for ${esc(me().title)}</h6>` + opts.map(p => `<button class="opt ${p.name === DATA.pool ? 'on' : ''}" data-a="pool" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${p.name === 'mix' ? 'Mix' : esc(p.title || p.name)}</b><em>${esc(p.description || '')}</em></span></button>`).join('')
       + `<a class="opt new" href="/p/${encodeURIComponent(DATA.profile)}/new"><span class="dot plus">+</span><span class="l"><b>New pool</b><em>Pick three films, see matches right away</em></span></a>`
       + `<a class="opt new" href="${POOLS_URL}"><span class="dot"></span><span class="l"><b>Manage pools</b><em>Rename, reorder, archive</em></span></a>`;
   } else if(kind === 'web'){
@@ -1335,7 +1324,7 @@ async function openPop(kind){
       + Object.entries(gc).sort((a, b) => b[1] - a[1]).map(([g, c]) => `<button class="opt ${S.genres.has(g) ? 'on' : ''}" data-a="genre" data-g="${esc(g)}"><span class="tick"></span><span class="l"><b>${esc(g)}</b></span><span class="c">${c}</span></button>`).join('');
   } else {
     const list = await profiles();
-    h = `<h6>Profile</h6>` + list.map(p => `<button class="opt ${p.name === DATA.profile ? 'on' : ''}" data-a="prof" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${esc(p.name)}</b><em>${(p.pools || []).length} pool${(p.pools || []).length === 1 ? '' : 's'}</em></span></button>`).join('')
+    h = `<h6>Profile</h6>` + list.map(p => `<div class="prow"><button class="opt ${p.name === DATA.profile ? 'on' : ''}" data-a="prof" data-p="${esc(p.name)}"><span class="pav">${face(p)}</span><span class="l"><b>${esc(p.title || p.name)}</b><em>${(p.pools || []).length} pool${(p.pools || []).length === 1 ? '' : 's'}</em></span></button>${LOCAL ? `<a class="gear" href="/p/${encodeURIComponent(p.name)}/profile" title="Edit name and picture" aria-label="Edit ${esc(p.title || p.name)}">${GEAR}</a>` : ''}</div>`).join('')
       + (LOCAL ? `<a class="opt new" href="/new"><span class="dot plus">+</span><span class="l"><b>New profile</b><em>Someone else grading on this machine</em></span></a>` : '');
   }
   pop.innerHTML = h;
@@ -1374,10 +1363,22 @@ async function toggleFilmPool(el){
   }catch(e){ toast('Could not save, is the server running?'); }
 }
 const poolsBtn = slug => LOCAL && livePools().length > 1 ? `<button class="inpools" data-a="inpools" data-s="${esc(slug)}">Pools</button>` : '';
+// Your name and picture live on the server; the last known ones are kept here so
+// the header doesn't flash a letter first.
+const MEKEY = 'cinescope-me:' + DATA.profile;
+function me(){
+  let m = LOCAL && (S.profiles || []).find(p => p.name === DATA.profile);
+  if(!m && LOCAL){ try{ m = JSON.parse(localStorage.getItem(MEKEY)); }catch(e){} }
+  return {title: (m && m.title) || DATA.profile, avatar: (m && m.avatar) || null};
+}
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.18 14H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.8 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+const face = p => p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc((p.title || p.name).charAt(0).toUpperCase());
+function keepMe(){ const m = S.profiles.find(p => p.name === DATA.profile); if(m && m.title) try{ localStorage.setItem(MEKEY, JSON.stringify({title: m.title, avatar: m.avatar})); }catch(e){} }
+addEventListener('pageshow', e => { if(e.persisted && LOCAL){ S.profiles = null; profiles().then(renderHeader); } });
 async function profiles(){
   if(S.profiles) return S.profiles;
   if(!LOCAL) return [{name: DATA.profile, pools: DATA.pools.map(p => p.name)}];
-  try{ S.profiles = await (await fetch('/api/profiles', {cache: 'no-store'})).json(); }
+  try{ S.profiles = await (await fetch('/api/profiles', {cache: 'no-store'})).json(); keepMe(); }
   catch(e){ S.profiles = [{name: DATA.profile, pools: DATA.pools.map(p => p.name)}]; }
   return S.profiles;
 }
@@ -1389,9 +1390,9 @@ function palAll(){
   const items = [];
   if(LOCAL) (livePools().length > 1 ? [{name: 'mix'}] : []).concat(livePools()).forEach(p => items.push({k: 'Pool', l: p.title || p.name, run: () => go(poolUrl(DATA.profile, p.name))}));
   [...gs].forEach(g => items.push({k: 'Genre', l: g, run: () => { S.genres = new Set([g]); renderHeader(); renderMain(); }}));
-  (S.profiles || []).forEach(p => items.push({k: 'Profile', l: p.name, run: () => go(poolUrl(p.name))}));
+  (S.profiles || []).forEach(p => items.push({k: 'Profile', l: p.title || p.name, run: () => go(poolUrl(p.name))}));
   [['grade', 'Grade'], ['list', 'Watchlist'], ['sort', 'Sort'], ['reel', 'Reel']].forEach(([t, l]) => items.push({k: 'Go', l, run: () => setTab(t)}));
-  if(LOCAL) items.push({k: 'Do', l: 'Recut', run: startRecut}, {k: 'Go', l: 'Pools', run: () => go(POOLS_URL)}, {k: 'Do', l: 'New pool', run: () => go('/p/' + encodeURIComponent(DATA.profile) + '/new')}, {k: 'Do', l: 'New profile', run: () => go('/new')});
+  if(LOCAL) items.push({k: 'Do', l: 'Recut', run: startRecut}, {k: 'Go', l: 'Edit your profile', run: () => go('/p/' + encodeURIComponent(DATA.profile) + '/profile')}, {k: 'Go', l: 'Pools', run: () => go(POOLS_URL)}, {k: 'Do', l: 'New pool', run: () => go('/p/' + encodeURIComponent(DATA.profile) + '/new')}, {k: 'Do', l: 'New profile', run: () => go('/new')});
   items.push({k: 'Do', l: 'Undo', run: undo});
   items.push({k: 'Do', l: `Live re-rank ${S.rerank ? 'off' : 'on'}`, run: toggleRerank});
   items.push({k: 'Do', l: 'Take the tour', run: () => tour(0)});
@@ -1482,7 +1483,7 @@ function toast(msg, undoable){
 }
 function setTab(k, keepSel){
   const changed = S.tab !== k;
-  S.tab = k; S.wl = null; S.moved = new Set(); if(!keepSel) S.sel = null;
+  S.tab = k; S.fopen = false; S.wl = null; S.moved = new Set(); if(!keepSel) S.sel = null;
   closePop(); renderHeader(); renderMain();
   if(changed && !keepSel) scrollTo(0, 0);
   try{ localStorage.setItem('cinescope-tab', k); }catch(e){}
@@ -1507,7 +1508,7 @@ function act(a, el){
     case 'inpools': openFilmPools(s, el); break;
     case 'topool': toggleFilmPool(el); break;
     case 'rchide': $('#rc').classList.remove('open'); if(S.recut && !S.recut.running && !S.recut.done){ S.recut = null; renderHeader(); } break;
-    case 'filters': S.fopen = !S.fopen; renderMain(false); break;
+    case 'filters': S.fopen = !S.fopen; renderHeader(); break;
     case 'gems': setGems(el.dataset.v === '1'); break;
     case 'dec': { const d = +el.dataset.v; S.decs.has(d) ? S.decs.delete(d) : S.decs.add(d); redeal(); break; }
     case 'nofilter': S.gems = false; S.decs.clear(); redeal(); break;
@@ -1526,7 +1527,7 @@ function act(a, el){
 }
 
 document.addEventListener('click', e => {
-  if(S.fopen && !e.target.closest('.flt')){ S.fopen = false; document.querySelectorAll('.flt').forEach(x => x.outerHTML = filterBox()); }
+  if(S.fopen && !e.target.closest('.flt')){ S.fopen = false; $('#flt').innerHTML = filterBox(); }
   const tk = e.target.closest('[data-tk]'); if(tk){ tourTry(tk.dataset.tk); return; }
   const pi = e.target.closest('[data-pi]'); if(pi){ const it = palItems[+pi.dataset.pi]; closePop(); it && it.run(); return; }
   const kb = e.target.closest('[data-k]');
@@ -1558,7 +1559,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if(e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input,textarea,select')) return;
-  if(e.key === 'Escape'){ if(S.fopen){ S.fopen = false; renderMain(false); return; } if(S.pending && S.tab === 'grade'){ S.pending = null; paintCompass(); } else if(S.sel){ S.sel = null; renderMain(false); } closePop(); return; }
+  if(e.key === 'Escape'){ if(S.fopen){ S.fopen = false; renderHeader(); return; } if(S.pending && S.tab === 'grade'){ S.pending = null; paintCompass(); } else if(S.sel){ S.sel = null; renderMain(false); } closePop(); return; }
   if(e.key === '?'){ e.preventDefault(); $('#help').classList.contains('open') ? closePop() : openHelp(); return; }
   if(document.querySelector('.pop.open')) return;
   const arrow = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key);
@@ -1578,7 +1579,7 @@ document.addEventListener('keydown', e => {
   if(arrow){ e.preventDefault(); key(e.key); return; }
   if(e.key === ' '){ e.preventDefault(); pass(); return; }
   if(e.key === 'Tab' && !e.shiftKey){ e.preventDefault(); skip(); return; }
-  if((e.key === 'g' || e.key === 'G') && S.tab === 'grade'){ setGems(!S.gems); return; }
+  if((e.key === 'g' || e.key === 'G') && (S.tab === 'grade' || S.tab === 'reel')){ setGems(!S.gems); return; }
   if(e.key === 'r' || e.key === 'R'){ toggleRerank(); return; }
 });
 addEventListener('resize', placeBar);
@@ -1664,9 +1665,9 @@ const TOUR = [
       ? `<p>A <b>pool</b> is one mood: its own seeds, its own weights, its own reel. Open <b>Pools</b> at the top and choose <b>New pool</b>.</p><ol class="tol"><li>Pick three films you'd happily watch again.</li><li>Grade a dozen matches right away.</li><li>Like it? Keep it. A deeper search runs while you grade.</li></ol><p>The same page renames, reorders and archives pools.</p><p><a class="tlink" href="/p/${encodeURIComponent(DATA.profile)}/new" data-a="tleave">Open the form →</a></p>`
       : `<p>A <b>pool</b> is one mood: its own seeds, weights and reel. On the self-hosted version (<code>./serve.sh</code>), the Pools page has <b>New pool</b>: pick a few films, grade a dozen matches, and keep it. From the command line: <code>profiles.py pool add</code>, then <code>profiles.py seed</code>.</p>`},
   {h: 'Add another person', art: () => `<div class="ta-flow">
-        <div class="fr" style="--i:0"><em>1</em><div class="mm"><h6>Profile</h6><div class="r on"><span class="av">${esc(DATA.profile.charAt(0).toUpperCase())}</span>${esc(DATA.profile)}</div><div class="r new glow"><span class="d p">+</span>New profile</div></div></div>
+        <div class="fr" style="--i:0"><em>1</em><div class="mm"><h6>Profile</h6><div class="r on"><span class="av">${face(me())}</span>${esc(me().title)}</div><div class="r new glow"><span class="d p">+</span>New profile</div></div></div>
         <div class="fr" style="--i:1"><em>2</em><div class="mm"><div class="ta-type short"><span>alex</span></div><div class="ta-opts"><b class="on">standard<small>4★ and up is a hit</small></b><b>top-heavy<small>3★ is already a yes</small></b></div></div></div>
-        <div class="fr" style="--i:2"><em>3</em><div class="mm ta-swap"><span class="av">${esc(DATA.profile.charAt(0).toUpperCase())}</span><span class="arr">⇄</span><span class="av on">A</span><small>own verdicts · own pools</small></div></div>
+        <div class="fr" style="--i:2"><em>3</em><div class="mm ta-swap"><span class="av">${face(me())}</span><span class="arr">⇄</span><span class="av on">A</span><small>own verdicts · own pools</small></div></div>
       </div>`,
     b: () => LOCAL
       ? `<p>Someone else grading on this machine gets their own <b>profile</b>: their own verdicts, pools and star scale, so their taste never bleeds into yours. There are no logins.</p><ol class="tol"><li>Click the circle at top right and choose <b>New profile</b>.</li><li>Pick a name and how they use stars.</li><li>They pick three films for their first pool.</li></ol><p>Switch between people from the same circle. <a class="tlink" href="/new" data-a="tleave">Open the form →</a></p>`

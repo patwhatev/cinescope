@@ -359,7 +359,7 @@ class Lessons:
 
 
 def suggest(films, cfg, text, seeds=(), extra=None, removed=(), picks=None, exclude=(), limit=12,
-            signals=(), feelings=None):
+            signals=(), feelings=None, cut=None):
     """Everything the intake page shows under "A start".
 
     extra    recs resolved from letterboxd this session, not in films.jsonl yet
@@ -371,6 +371,7 @@ def suggest(films, cfg, text, seeds=(), extra=None, removed=(), picks=None, excl
              it, 0.4 looks like a fit, 0 shrug, -1 never. See Lessons.
     feelings what the related web heard, {feeling: weight}; it reorders
              matches but never lets in a film with no other evidence
+    cut      the Filters menu's choice (common.clean_cut)
     """
     allf = dict(films)
     allf.update(extra or {})
@@ -468,7 +469,8 @@ def suggest(films, cfg, text, seeds=(), extra=None, removed=(), picks=None, excl
 
     rows, best = [], 0.0
     for slug, r in V.films.items():
-        if slug in seeds or slug in done or common.is_junk(r, cfg) or not passes(r, crit):
+        if slug in seeds or slug in done or common.is_junk(r, cfg) or not passes(r, crit) \
+                or cut and not common.in_cut(r, cut, cfg):
             continue
         fl = flavour(r)
         if avoid & set(fl):

@@ -10,7 +10,9 @@ about a film is saved as a verdict right away. moodwork.think does the working o
 """
 import json
 
-from intake_page import DRAFT_JS, HEAD, UNDO_ICON, VERDICT_JS, view_switch
+import viewbar
+from profile_page import badge
+from intake_page import DRAFT_JS, HEAD, UNDO_ICON, VERDICT_JS
 
 CSS = r"""<style>
 main.lab{max-width:1180px;padding-top:30px}
@@ -64,6 +66,10 @@ const blank = () => ({text: '', pulls: {}, reacts: [], exclude: [], skip: [], ui
 let view = 'web'; try{ view = sessionStorage.getItem('cinescope-view') || 'web'; }catch(e){}
 let S = blank(), R = null, past = [], seq = 0, busy = false;
 __VERDICT_JS__
+__FILTER_JS__const decadeLeft = d => R && R.decades ? R.decades[d] || 0 : null;
+// A filter changes what's on offer, not what you've said. Old pictures of the
+// web would show films it hides, so undo redraws instead.
+function onCut(){ web = []; slots = []; shots = shots.map(() => []); open = armed = null; if(!started()) return; if(R) R.wall = null; render(); think(FRESH); }
 const KIND = {seed: .9, want: .6, loved: 1, no: -.6, hated: -1};
 __DRAFT_JS__
 // A film's verdict, if what was said amounts to one. "Not this" only means not
@@ -198,7 +204,7 @@ async function think(h = FRESH){
   how = Math.max(how, h);
   const shown = how === FRESH ? [] : web.flatMap(t => t ? t.films.map(f => f.slug) : []);
   const my = ++seq, load = loads(); busy = true; store();
-  const r = await post(API + '/feel', {wall: view === 'wall', shown, skip: S.skip, text: S.text, pulls: S.pulls, exclude: S.exclude, picks: (D.pool || D.draft || {}).picks || {},
+  const r = await post(API + '/feel', {wall: view === 'wall', shown, skip: S.skip, cut: cutBody(), text: S.text, pulls: S.pulls, exclude: S.exclude, picks: (D.pool || D.draft || {}).picks || {},
     reacts: S.reacts.map(r => ({slug: r.slug, w: load(r), why: r.why, note: r.note, drop: r.drop}))});
   if(my !== seq) return false;
   busy = false;
@@ -286,7 +292,7 @@ WEB = r"""
 const nodes = {}; let open = null, dd = [], st;
 const cards = () => { const o = {}; web.forEach(t => t && t.films.forEach(f => o[f.slug] = f)); return o; };
 function render(){
-  const m = $('#app'); paintBar();
+  const m = $('#app'); paintBar(); paintFilters(started());
   if(!started()){
     Object.keys(nodes).forEach(k => delete nodes[k]);
     m.innerHTML = `<div class="kick">New pool</div><h1>What’s a film you’ve never quite shaken?</h1><p class="lede">Doesn’t have to be a favourite. I’ll open it up and we’ll find out what it was.</p>
@@ -303,7 +309,7 @@ function render(){
 }
 // ---- the wall: the same matches as a grid, one click to add ----
 let slots = [];
-const vbar = (t, b = '') => `${unreadNote()}<div class="vbar"><p class="sub">${t}</p>${b}</div>${notedLine()}`;
+const vbar = (t, b = '') => `${unreadNote()}${view === 'web' && !busy && cutOn() && !web.some(Boolean) ? `<p class="sub">${NOFIT}</p>` : ''}<div class="vbar"><p class="sub">${t}</p>${b}</div>${notedLine()}`;
 function setView(v){ view = v; slots = []; open = null; paintViews(); try{ sessionStorage.setItem('cinescope-view', v); }catch(e){} render(); if(v === 'wall' && started()) think(KEEP); }
 function fill(){
   // Only the films you acted on are swapped, so nothing moves under the cursor.
@@ -321,7 +327,7 @@ function renderWall(m){
   $('#note').innerHTML = vbar('Click anything that pulls you in. <b>×</b> means not this. Arrow keys and Enter work too.');
   fill();
   const at = [...document.querySelectorAll('.wall .tmain')].indexOf(document.activeElement);   // keep your place
-  $('#wall').innerHTML = slots.filter(Boolean).map(f => `<div class="tile" data-slug="${esc(f.slug)}"><button class="tmain" data-addw="${esc(f.slug)}" aria-label="Add ${esc(f.title)}">${pic(f).replace('</div>', '<i class="x" style="font-style:normal">+</i></div>')}<b>${esc(f.title)}</b><em>${esc(f.year || '')} ${esc((f.dirs || [])[0] || '')}</em><span class="why1">${esc((f.feels || []).slice(0, 2).map(x => x.label).join(' · '))}</span></button><button class="pass" data-passw="${esc(f.slug)}" title="Not this" aria-label="Not this: ${esc(f.title)}">×</button></div>`).join('') || (R.wall ? '<p class="sub">That’s everything close to this. Keep the pool to search further.</p>' : '<p class="sub"><span class="spin"></span>Laying them out…</p>');
+  $('#wall').innerHTML = slots.filter(Boolean).map(f => `<div class="tile" data-slug="${esc(f.slug)}"><button class="tmain" data-addw="${esc(f.slug)}" aria-label="Add ${esc(f.title)}">${pic(f).replace('</div>', '<i class="x" style="font-style:normal">+</i></div>')}<b>${esc(f.title)}</b><em>${esc(f.year || '')} ${esc((f.dirs || [])[0] || '')}</em><span class="why1">${esc((f.feels || []).slice(0, 2).map(x => x.label).join(' · '))}</span></button><button class="pass" data-passw="${esc(f.slug)}" title="Not this" aria-label="Not this: ${esc(f.title)}">×</button></div>`).join('') || (R.wall ? cutOn() ? `<p class="sub">${NOFIT}</p>` : '<p class="sub">That’s everything close to this. Keep the pool to search further.</p>' : '<p class="sub"><span class="spin"></span>Laying them out…</p>');
   if(at >= 0) (document.querySelectorAll('.wall .tmain')[at] || {focus(){}}).focus();
   panel();
 }
@@ -453,13 +459,13 @@ let rs; addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() 
 paintViews(); render(); if(started()) think();
 """
 
-def page(profile, titles, scale, starters, draft=None, back="/", pool=None):
-    data = json.dumps({"profile": profile, "titles": titles, "scale": scale, "starters": starters, "undo": UNDO_ICON,
+def page(profile, titles, scale, starters, gem_max=0, draft=None, back="/", pool=None):
+    data = json.dumps({"profile": profile, "titles": titles, "scale": scale, "gem_max": gem_max, "starters": starters, "undo": UNDO_ICON,
                        "draft": draft, "pool": pool}, ensure_ascii=False).replace("<", "\\u003c")
     return (HEAD.replace("__TITLE__", (pool["title"] + " · related web").replace("<", "&lt;") if pool else "New pool").replace("</head>", CSS + "</head>")
             + '<body><div class="hd2"><div class="top"><a class="mark" href="/">Cinescope</a>'
             + '<span class="tr-r"><a class="back" href="%s">&larr; Back</a>' % back
-            + '<button class="undoi" data-undo title="Undo (Z)" aria-label="Undo" disabled>%s</button></span></div>' % UNDO_ICON
-            + '<div class="vrow"><div class="vl" id="vl"></div>' + view_switch("web") + '<div class="err" id="kerr"></div></div></div>'
+            + '<button class="undoi" data-undo title="Undo (Z)" aria-label="Undo" disabled>%s</button>%s</span></div>' % (UNDO_ICON, badge(profile))
+            + '<div class="vrow"><div class="vl" id="vl"></div>' + viewbar.switch("web") + '<div class="err" id="kerr"></div></div></div>'
             + '<main class="lab"><div class="err" id="msg" role="alert" style="margin:0"></div><div id="app"></div></main><script>'
-            + JS.replace("__VERDICT_JS__", VERDICT_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__DATA__", data) + WEB + "</script></body></html>")
+            + JS.replace("__VERDICT_JS__", VERDICT_JS).replace("__FILTER_JS__", viewbar.PAGE_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__DATA__", data) + WEB + "</script></body></html>")

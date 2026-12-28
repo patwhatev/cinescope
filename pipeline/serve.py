@@ -13,6 +13,7 @@ Routes:
   /p/<profile>/new               -> start a pool: pick films, grade a mini-reel, keep it
   /p/<profile>/new[?view=web]    -> start a pool: seed & grade, or the related web
   /p/<profile>/<pool>/web        -> a kept pool's related web
+  /p/<profile>/profile           -> your name and picture · /avatar serves the picture
   /p/<profile>/pools             -> every pool: rename, order, archive, delete
   /api/films?q=                  local title search (intake form)
   /api/resolve                   POST {q: "Title 1999"} -> look it up on letterboxd
@@ -23,7 +24,8 @@ Routes:
   /api/p/<profile>/pool-order    POST {order: [pool, ...]}
   /api/p/<profile>/drafts/<id>   POST to save an unfinished pool · POST .../delete
   /api/p/<profile>/films/<slug>  GET which pools it's in · POST {pool, in}
-  /api/profiles                  -> [{name, pools}]
+  /api/p/<profile>/profile       POST {title} · POST /avatar (a jpeg) · POST /avatar/delete
+  /api/profiles                  -> [{name, title, avatar, pools}]
   /api/p/<profile>/grades        GET all verdicts · POST /grades/<slug> to set one
   /api/p/<profile>/reweigh       GET status · POST ?pool=<pool|mix> to run the pipeline
 
@@ -339,6 +341,40 @@ def rebuild_mix(profile):
     threading.Thread(target=run, daemon=True).start()
 
 
+_fresh_lock, _fresh_failed = threading.Lock(), set()
+
+
+def freshen(profile, pool, path):
+    """Grading pages are files, built at each recut. If this one was built by
+    an older version, build it again from the same scores before showing it,
+    so an update reaches every profile and pool. No scoring, no network."""
+    ui = common.ui_version()
+    old = lambda: ('name="cinescope-ui" content="%s"' % ui) not in open(path, encoding="utf-8").read(1000)
+    if (path, ui) in _fresh_failed or not old() or touching(profile, pool):
+        return
+    with _fresh_lock:
+        if not old():
+            return
+        data = {}
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("const DATA = "):
+                    data = json.loads(line[13:].rstrip().rstrip(";"))
+                    break
+        # Still the same cut: keep its date, which "since the last recut" and
+        # the page's undo history go by.
+        names = common.active_pools(profile) if pool == common.MIX else [pool]
+        cuts = [os.path.getmtime(p) * 1000 for p in (common.paths(profile, n).scores for n in names) if os.path.exists(p)]
+        built = min([data.get("built_at") or time.time() * 1000] + ([max(cuts)] if cuts else []))
+        env = dict(os.environ, CINESCOPE_PROFILE=profile, CINESCOPE_POOL=pool, MODE="local", POSTERS="0",
+                   ITER=str(data.get("iteration") or ""), BUILT_AT=str(int(built)))
+        p = subprocess.run([PYTHON, os.path.join(PIPELINE_DIR, "build_ui.py")], cwd=PIPELINE_DIR, env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if p.returncode:   # the old page still works; don't try again on every visit
+            _fresh_failed.add((path, ui))
+            print("  ! couldn't update %s: %s" % (path, p.stdout[-400:]))
+
+
 def intake_html(profile=None, draft=None):
     import intake_page
     if profile is None:
@@ -353,7 +389,7 @@ def intake_html(profile=None, draft=None):
         titles=[common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
         back=("/p/%s/%s/" % (profile, built[0])) if built else "/",
         scale={k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "rating_tips", "interest_tips")},
-        starters=intake.starters(), draft=intake.load_draft(profile, draft) if draft else None)
+        starters=intake.starters(), gem_max=common.config(profile=profile).get("gem_max_rating_count") or 0, draft=intake.load_draft(profile, draft) if draft else None)
 
 
 def web_html(profile, draft=None, pool=None):
@@ -365,7 +401,8 @@ def web_html(profile, draft=None, pool=None):
     built = [n for n in names if os.path.exists(common.paths(profile, n).dailies)]
     known = [intake.film_card(have[s["slug"]]) for s in intake.starters() if s["slug"] in have]
     return web_page.page(profile, [common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
-                         {k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "rating_tips", "interest_tips")}, known[:12], draft=intake.load_draft(profile, draft) if draft else None,
+                         {k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "rating_tips", "interest_tips")}, known[:12],
+                         gem_max=common.config(profile=profile).get("gem_max_rating_count") or 0, draft=intake.load_draft(profile, draft) if draft else None,
                          back=("/p/%s/%s/" % (profile, pool or built[0])) if pool or built else "/",
                          pool=poolops.web(profile, pool, have) if pool else None)
 
@@ -431,6 +468,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(common.active_pools(profile)) > 1:
                 path = os.path.join(common.profile_dir(profile), "dailies.html")
                 if os.path.exists(path):
+                    freshen(profile, common.MIX, path)
                     return self._file(path, "text/html; charset=utf-8")
             pool = common.pool_name(profile) if names else None
             if pool is None:
@@ -439,6 +477,7 @@ class Handler(BaseHTTPRequestHandler):
         path = common.paths(profile, pool).dailies
         if not os.path.exists(path):
             return self._html(building_html(profile, pool))
+        freshen(profile, pool, path)
         return self._file(path, "text/html; charset=utf-8")
 
     def do_GET(self):
@@ -484,6 +523,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._html((web_html if view == "web" else intake_html)(parts[1], did))
             if len(parts) == 3 and parts[2] == "pools":
                 return self._html(pools_html(parts[1]))
+            if len(parts) == 3 and parts[2] == "profile":
+                import profile_page
+                return self._html(profile_page.page(parts[1]))
+            if len(parts) == 3 and parts[2] == "avatar":
+                return self._file(common.avatar_path(parts[1]), "image/jpeg")
             if len(parts) == 3:
                 if not valid_pool(parts[1], parts[2]):
                     return self.send_error(404, "no such pool")
@@ -494,7 +538,8 @@ class Handler(BaseHTTPRequestHandler):
             out = []
             for n in common.list_profiles():
                 pools_ = common.load_profile(n).get("pools") or {}
-                out.append({"name": n, "pools": list(pools_),
+                out.append({"name": n, "title": common.profile_title(n), "avatar": common.avatar_url(n),
+                            "pools": list(pools_),
                             "pool_info": [{"name": k, "title": common.pool_title(v, k),
                                            "archived": bool((v or {}).get("archived")),
                                            "description": (v or {}).get("description", "")}
@@ -526,6 +571,40 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, poolops.film_pools(parts[2], parts[4], films()))
 
         self.send_error(404, "not found")
+
+    def _edit_profile(self, profile, what):
+        import profile_page
+        path = common.avatar_path(profile)
+        if what == ["profile"]:
+            body = self._body()
+            if body is None or not isinstance(body.get("title"), str):
+                return self._json(400, {"error": "bad json"})
+            title = " ".join(body["title"].split())[:40]
+            for n in common.list_profiles():
+                if n != profile and title.lower() in (n.lower(), common.profile_title(n).lower()):
+                    return self._json(400, {"error": "Someone else here already goes by %s." % title})
+            prof = common.load_profile(profile)
+            prof.pop("title", None)
+            if title and title != profile:
+                prof["title"] = title
+            common.save_profile(prof, profile)
+        elif what == ["avatar"]:
+            # The page crops to a small jpeg first, which also drops anything
+            # the camera recorded, such as where a photo was taken.
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            if not 0 < length <= 1 << 20:
+                self.close_connection = True
+                return self._json(413, {"error": "That picture is too big."})
+            data = self.rfile.read(length)
+            if len(data) != length or not data.startswith(b"\xff\xd8\xff"):
+                return self._json(400, {"error": "That isn't a JPEG picture."})
+            tmp = "%s.%d.tmp" % (path, threading.get_ident())
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, path)
+        elif os.path.exists(path):
+            os.remove(path)
+        return self._json(200, dict(profile_page.info(profile), ok=True))
 
     def _body(self):
         length = int(self.headers.get("Content-Length", 0) or 0)
@@ -585,6 +664,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404, "not found")
         profile = parts[2]
 
+        if parts[3:] in (["profile"], ["avatar"], ["avatar", "delete"]):
+            return self._edit_profile(profile, parts[3:])
+
         if len(parts) == 4 and parts[3] == "intake":
             import intake
             body = self._body()
@@ -606,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
                                  str(body.get("text") or "")[:2000], seeds,
                                  extra=dict(_resolved), removed=strs("removed", 80),
                                  picks=picks, exclude=exclude,
-                                 signals=signals,
+                                 signals=signals, cut=common.clean_cut(body.get("cut")),
                                  feelings=intake.clean_criteria({"feelings": body.get("feelings")}).get("feelings"))
             out["fetching"] = fetching
             out["offline"] = any(time.time() - _expand_failed.get(s, 0) < 60 for s in seeds)

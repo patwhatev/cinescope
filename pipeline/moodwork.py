@@ -136,7 +136,7 @@ def clean(body):
                     "why": ids(r.get("why"))[:8], "note": str(r.get("note") or "")[:240], "drop": ids(r.get("drop"))}
                    for r in lst("reacts")[:200] if isinstance(r, dict) and ok(r.get("slug")) and num(r.get("w"))],
         "exclude": {s for s in lst("exclude")[:600] if ok(s)},
-        "wall": body.get("wall") is True,
+        "wall": body.get("wall") is True, "cut": common.clean_cut(body.get("cut")),
         "skip": list(dict.fromkeys(ids(body.get("skip")))), "shown": {s for s in lst("shown")[:60] if ok(s)},
         "picks": intake.clean_criteria(body.get("picks") if isinstance(body.get("picks"), dict) else {}),
     }
@@ -157,10 +157,15 @@ def think(films, cfg, body, graded=()):
             linked.setdefault(n, films[r["slug"]].get("title"))
         themes.append((r["w"], _themes(space, films[r["slug"]])))
 
+    left = collections.Counter()    # films on offer per decade, for the Filters menu
     rows, opening = [], len(st["reacts"]) < 3
     for s, v in V.items():
         f = films.get(s)
         if not f or common.is_junk(f, cfg) or not common.passes_criteria(f, st["picks"]):
+            continue
+        if s not in seen and s not in graded and common.in_cut(f, dict(st["cut"], decs=()), cfg):
+            left[common.decade(f)] += 1
+        if not common.in_cut(f, st["cut"], cfg):
             continue
         x = fit(v, b) if b else 0.0
         if s in linked:
@@ -186,7 +191,7 @@ def think(films, cfg, body, graded=()):
 
     fresh = [(x, s) for x, s in rows if s not in seen and s not in graded]
     reel = spread(fresh, V, films, 10, 0.12)
-    out = {"beliefs": b, "readback": readback(b), "reel": [card(s) for s in reel],
+    out = {"beliefs": b, "decades": {d: n for d, n in left.items() if d}, "readback": readback(b), "reel": [card(s) for s in reel],
            "threads": threads(b, rows, V, films, likes, seen, graded, st), "unread": unread(st["text"])}
     out["reacted"] = {r["slug"]: card(r["slug"]) for r in st["reacts"][-60:] if r["slug"] in films}
     if st["wall"]:

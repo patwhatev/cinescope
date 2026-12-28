@@ -2,7 +2,9 @@
 through /api/p/<profile>/pools (see poolops.py)."""
 import html
 
+import common
 from intake_page import HEAD, _data
+from profile_page import badge
 
 CSS = """
 main.wide{max-width:1120px}
@@ -44,9 +46,9 @@ main.wide{max-width:1120px}
 </style>"""
 
 PAGE = HEAD.replace("</style>", CSS, 1) + r"""<body>
-<div class="top"><a class="mark" href="/">Cinescope</a><a class="back" href="/p/__P__/">&larr; Back to grading</a></div>
+<div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" href="/p/__P__/">&larr; Back to grading</a>__ME__</span></div>
 <main class="wide">
-  <div class="ph1"><div><div class="kick">__P__</div><h1>Pools</h1></div>
+  <div class="ph1"><div><div class="kick">__WHO__</div><h1>Pools</h1></div>
     <div class="sorts" id="sorts"></div></div>
   <div class="err" id="err" aria-live="polite"></div>
   <div id="body"></div>
@@ -143,5 +145,6 @@ load(); watch();
 
 
 def page(profile):
-    return (PAGE.replace("__TITLE__", "Pools").replace("__P__", html.escape(profile))
+    return (PAGE.replace("__TITLE__", "Pools").replace("__ME__", badge(profile))
+            .replace("__WHO__", html.escape(common.profile_title(profile))).replace("__P__", html.escape(profile))
             .replace("__DATA__", _data({"profile": profile})))
