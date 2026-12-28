@@ -7,11 +7,27 @@ import json
 # A circular arrow hooking left. Undo sits top right on every page.
 UNDO_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>')
 
+# The two-key grading grammar, for both views. Needs D.scale and esc().
+VERDICT_JS = r"""const HIT = D.scale.hit_min, MISS = D.scale.miss_max, DIS = D.scale.dislike_max, UP = Math.min(5, HIT + 1);
+const LAND = {
+  L: {ArrowLeft: MISS, ArrowRight: HIT, ArrowUp: UP, ArrowDown: 'nv'},
+  R: {ArrowLeft: DIS, ArrowRight: HIT, ArrowUp: UP, ArrowDown: 1}};
+const cap1 = t => { t = String(t || '').split(' -- ')[0]; return t.charAt(0).toUpperCase() + t.slice(1); };
+const label = (side, lv) => side === 'R' ? cap1(D.scale.rating_tips[lv])
+  : lv === 'nv' ? 'Never' : lv === HIT ? 'Like' : lv === HIT + 1 ? 'Watchlist' : cap1(D.scale.interest_tips[lv]);
+const isPos = lv => lv !== 'nv' && lv >= HIT;
+// The two-key pad: have you seen it, then what do you make of it.
+function pads(first){
+  if(!first) return `<div class="pads"><button class="pl" data-key="ArrowLeft">Haven’t seen<small>←</small></button><span class="pm">Seen it?</span><button data-key="ArrowRight">Seen it<small>→</small></button></div>`;
+  const L = LAND[first], b = (cls, k, a) => `<button class="${cls} ${isPos(L[k]) ? 'pos' : ''}" data-key="${k}">${esc(label(first, L[k]))}<small>${a}</small></button>`;
+  return `<div class="pads">${b('pu', 'ArrowUp', '↑')}${b('pl', 'ArrowLeft', '←')}<span class="pm">${first === 'L' ? 'Haven’t seen' : 'Seen it'}</span>${b('', 'ArrowRight', '→')}${b('pd', 'ArrowDown', '↓')}</div>`;
+}"""
+
 # An unfinished pool, saved as you go. Both views of /new use this; each page
 # supplies draftBody(), and reads the other's work back when it loads.
 DRAFT_JS = r"""let draftId = null, draftT, saving = Promise.resolve(), keeping = false;
 const bare = b => !b.seeds.length && !b.text && !Object.keys(b.verdicts).length && !(b.web && ((b.web.reacts || []).length || Object.keys(b.web.pulls || {}).length));
-const viewUrl = v => D.pool ? D.pool.url + (v === 'web' ? 'web' : '') : '/p/' + encodeURIComponent(D.profile) + '/new' + ((v === 'web' ? '?view=web' : '') + (draftId ? '&draft=' + draftId : '')).replace(/^&/, '?');
+const viewUrl = v => D.pool ? D.pool.url + (v === 'seed' ? '' : 'web') : '/p/' + encodeURIComponent(D.profile) + '/new' + ((v === 'seed' ? '' : '?view=web') + (draftId ? '&draft=' + draftId : '')).replace(/^&/, '?');
 function saveDraft(){
   if(D.pool) return savePool();   // a kept pool has no draft: see web_page.py
   if(keeping) return;
@@ -30,15 +46,19 @@ async function flushDraft(){ if(D.pool) return flushPool(); clearTimeout(draftT)
 // Switching view: save first, then the other page picks the draft up.
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-go]'); if(!b || b.classList.contains('on')) return;
-  e.stopPropagation(); if(await flushDraft() === false) return; location.href = viewUrl(b.dataset.go);
+  e.stopPropagation(); const v = b.dataset.go;
+  if(v !== 'seed'){ try{ sessionStorage.setItem('cinescope-view', v); }catch(e){} if(typeof setView === 'function') return setView(v); }
+  if(await flushDraft() === false) return; location.href = viewUrl(v);
 });"""
 
 
-def view_switch(on, seed="Seed &amp; grade"):
-    return '<div class="vsw" role="group" aria-label="How to find films">%s</div>' % "".join(
-        '<button data-go="%s"%s aria-pressed="%s">%s</button>' % (k, ' class="on"' if k == on else "",
-                                                                 "true" if k == on else "false", label)
-        for k, label in (("seed", seed), ("web", "Related web")))
+def view_switch(on):
+    """Card / Web / Wall. The grading page has the same one in the same spot."""
+    return '<div class="vsw" id="views" role="group" aria-label="View">%s</div>' % "".join(
+        '<button data-go="%s"%s aria-pressed="%s" title="%s">%s</button>' % (
+            k, ' class="on"' if k == on else "", "true" if k == on else "false", tip, label)
+        for k, label, tip in (("seed", "Card", "One film at a time"), ("web", "Web", "Follow what a film stirs up"),
+                              ("wall", "Wall", "The same matches as a grid")))
 
 
 HEAD = r"""<!DOCTYPE html>
@@ -71,8 +91,16 @@ button,input,textarea{font:inherit;color:inherit}
 .mark{font:700 13px/1 var(--bill);letter-spacing:.32em;text-transform:uppercase;text-decoration:none}
 .back{font-size:13px;color:var(--mute);text-decoration:none}
 .back:hover{color:var(--ink)}
-.vsw{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px}.vsw button{border:0;background:none;border-radius:999px;padding:9px 18px;font:600 12px/1 var(--bill);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);cursor:pointer}.vsw button:hover{color:var(--ink)}.vsw button.on{background:var(--fill2);color:var(--ink)}
-.top .vsw button{padding:8px 15px}
+.vsw{flex:none;display:inline-flex;height:32px;border:1px solid var(--line);border-radius:16px;padding:2px;background:var(--bg)}
+.vsw button{border:0;background:none;border-radius:13px;padding:0 13px;font:600 12px/1 var(--bill);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);cursor:pointer;white-space:nowrap}
+.vsw button:hover{color:var(--ink)}.vsw button.on{background:var(--acc-soft);color:var(--acc)}
+/* Same header heights as the grading page, so the view switch never moves. */
+.hd2{position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hd2 .top{height:56px;padding:0 max(16px,3vw);border:0}
+.vrow{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-height:43px;padding:0 max(16px,3vw)}.vrow .vsw{margin-left:auto}
+.vl{flex:1;display:flex;align-items:center;gap:10px}.vl[hidden]{display:none}.vl b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vl .sub{margin:0;white-space:nowrap}
+.vl input[type=text]{flex:0 1 300px;height:32px;padding:0 12px}.vl .cta{flex:none;height:32px;padding:0 16px;font-size:12px;letter-spacing:.12em}.vl .linkish{flex:none}
+.vrow .err{flex-basis:100%;margin:0 0 8px}.vrow .err:empty{display:none}
 .tr-r{margin-left:0;display:flex;align-items:center;gap:16px}
 .undoi{flex:none;width:36px;height:36px;display:grid;place-items:center;padding:0;background:none;border:1px solid var(--line);border-radius:50%;color:var(--ink);cursor:pointer;transition:border-color .15s,color .15s,opacity .15s}
 .undoi svg{width:17px;height:17px;transition:transform .25s}
@@ -185,9 +213,8 @@ pre.log{background:var(--fill);border:1px solid var(--line);border-radius:4px;pa
 .btn2:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
 .btn2:disabled{opacity:.35;cursor:default}
 .tile .tmain{display:block;width:100%;text-align:left;background:none;border:0;padding:0;cursor:pointer;color:inherit}
-.tile .pass{position:absolute;top:6px;right:6px;z-index:2;width:26px;height:26px;border-radius:50%;border:0;background:rgb(0 0 0/.72);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;opacity:.0;transition:opacity .15s}
+.tile .pass{position:absolute;top:6px;right:6px;z-index:2;width:26px;height:26px;border-radius:50%;border:0;background:rgb(0 0 0/.72);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;opacity:.85;transition:opacity .15s}
 .tile:hover .pass,.tile .pass:focus-visible{opacity:1}
-@media (hover:none){.tile .pass{opacity:.85}}
 .tile .pass:hover{background:var(--ink);color:var(--bg)}
 @media (max-width:640px){.trow,.prow{grid-template-columns:1fr}.prow .pw{grid-column:1}.trow .tl{line-height:1.4}}
 /* ---- start a pool: pick, grade a mini-reel, keep ---- */
@@ -209,6 +236,7 @@ details.mood[open] summary{margin-bottom:14px}
 .mini.in{animation:rise .3s var(--ease) both}
 .mini h1{font-size:clamp(26px,4vw,42px);margin:10px 0 6px}
 .mini .mt{color:var(--mute);margin:0 0 12px}
+.mini .cast{color:var(--ink)}
 .mini .wy{display:inline-block;border-left:2px solid var(--acc);padding:2px 0 2px 12px;margin:0 0 14px;font-weight:600}
 .mini .sy{margin:0 0 20px;color:#c9c5ba;max-width:58ch}
 .pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:460px}
@@ -218,14 +246,7 @@ details.mood[open] summary{margin-bottom:14px}
 .pads .pos{border-color:rgb(46 232 138/.5);color:var(--acc)}
 .pads .pos:hover{background:var(--acc-soft);border-color:var(--acc)}
 .pads .pu{grid-column:2}.pads .pl{grid-column:1}.pads .pm{display:grid;place-items:center;text-align:center;font-size:12px;color:var(--mute)}.pads .pd{grid-column:2}
-.prog{display:flex;gap:4px;margin:0 0 18px}
-.prog i{height:3px;flex:1;background:var(--fill2);border-radius:2px}
-.prog i.y{background:var(--acc)}.prog i.n{background:#77736a}.prog i.c{background:var(--ink)}
 .under{display:flex;gap:18px;margin-top:14px;font-size:13px;color:var(--mute);flex-wrap:wrap}
-.keep{border:1px solid var(--line);border-radius:4px;padding:20px 22px;margin-top:34px;background:#0a0a09}
-.keep.ready{border-color:rgb(46 232 138/.5)}
-.keep .kr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
-.keep h2{margin-bottom:12px}
 .wait{padding:60px 0;text-align:center;color:var(--mute)}
 .more12{border:1px solid rgb(46 232 138/.5);background:var(--acc-soft);border-radius:4px;padding:32px 24px 28px;text-align:center;color:var(--mute);animation:rise .3s var(--ease) both}
 .more12 h1{margin:0 0 8px}.more12>p{margin:0 auto 14px;max-width:52ch}
@@ -234,7 +255,8 @@ details.mood[open] summary{margin-bottom:14px}
 .more12 .next i:nth-child(odd){transform:rotate(-4deg)}.more12 .next i:nth-child(even){transform:rotate(3deg) translateY(-5px)}
 .more12 .cta{font-size:18px;padding:20px 38px}
 .cta.quiet{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-@media (max-width:640px){.mini{grid-template-columns:110px minmax(0,1fr);gap:16px}.mini .sy,.mini .pads,.mini .under{grid-column:1/-1}.mini .side{display:contents}.mini .txt{grid-column:2}.keep .kr{grid-template-columns:1fr}.bar{flex-wrap:wrap}main{padding:30px 18px 80px}}
+@media (max-width:900px){#keeph{display:none}}
+@media (max-width:640px){.vl{order:2;flex-basis:100%;padding:8px 0}.vl input[type=text]{flex:1}.back{display:none}.mini{grid-template-columns:110px minmax(0,1fr);gap:16px}.mini .sy,.mini .pads,.mini .under{grid-column:1/-1}.mini .side{display:contents}.mini .txt{grid-column:2}.bar{flex-wrap:wrap}main{padding:30px 18px 80px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -287,7 +309,8 @@ $('#pname').focus();
 """
 
 START = HEAD + r"""<body>
-<div class="top"><a class="mark" href="/">Cinescope</a>__SWITCH__<span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button></span></div>
+<div class="hd2"><div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button></span></div>
+<div class="vrow"><div class="vl" id="keep" hidden><input type="text" id="name" maxlength="48" autocomplete="off" spellcheck="false" aria-label="Pool name" placeholder="Name this pool"><button class="cta" id="go">Keep this pool</button><span class="sub" id="keeph"></span></div>__SWITCH__<div class="err" id="err"></div></div></div>
 <main class="wide">
   <div id="pick">
     <div class="kick" id="kick"></div>
@@ -319,14 +342,7 @@ START = HEAD + r"""<body>
   </div>
 
   <div id="reel" hidden>
-    <div class="prog" id="prog"></div>
     <div id="card"></div>
-    <div class="keep" id="keep">
-      <h2 id="keeph"></h2>
-      <div class="kr"><input type="text" id="name" maxlength="48" autocomplete="off" spellcheck="false" aria-label="Pool name"><button class="cta" id="go">Keep this pool &rarr;</button></div>
-      <div class="err" id="err"></div>
-      <p class="sub" id="keepsub">Your verdicts come with it, and a full reel opens straight away. A deeper search runs in the background while you grade.</p>
-    </div>
   </div>
 </main>
 <script>
@@ -351,14 +367,7 @@ const LEN = [['any', 'Any length', null], ['120', 'Under 2 hours', 120], ['90', 
 const LEAN = [['0', 'Either', 0], ['gems', 'Hidden gems', 0.4], ['crowd', 'Crowd favourites', -0.3]];
 
 // ---- the same two-key grammar as the grading page ----------------------------
-const HIT = D.scale.hit_min, MISS = D.scale.miss_max, DIS = D.scale.dislike_max, UP = Math.min(5, HIT + 1);
-const LAND = {
-  L: {ArrowLeft: MISS, ArrowRight: HIT, ArrowUp: UP, ArrowDown: 'nv'},
-  R: {ArrowLeft: DIS, ArrowRight: HIT, ArrowUp: UP, ArrowDown: 1}};
-const cap1 = t => { t = String(t || '').split(' -- ')[0]; return t.charAt(0).toUpperCase() + t.slice(1); };
-const label = (side, lv) => side === 'R' ? cap1(D.scale.rating_tips[lv])
-  : lv === 'nv' ? 'Never' : lv === HIT ? 'Shortlist' : lv === HIT + 1 ? 'Watchlist' : cap1(D.scale.interest_tips[lv]);
-const isPos = lv => lv !== 'nv' && lv >= HIT;
+__VERDICT_JS__
 const doc = (side, lv) => side === 'R' ? {status: 'seen', rating: lv, interest: null, never: false}
   : lv === 'nv' ? {status: 'unseen', never: true, interest: null, rating: null} : {status: 'unseen', interest: lv, never: false, rating: null};
 
@@ -574,7 +583,6 @@ async function refresh(){
   if(my !== seq) return;
   if(r.error){ if(!S.sugg) S.sugg = {criteria: {}, why: {}, themes: [], avoid: [], films: []}; S.fetching = 0; note(r.error); drawWall(); drawReel(); return; }
   S.sugg = r; S.fetching = r.fetching || 0; S.offline = !!r.offline;
-  if(!S.nameTouched && r.name) $('#name').value = freeName(r.name);
   $('#tuned').hidden = !(r.themes.length || r.avoid.length || (r.unread || []).length);
   const un = r.unread || [];
   $('#unread').hidden = !un.length;
@@ -589,12 +597,11 @@ async function refresh(){
   if(S.fetching) pollT = setTimeout(refresh, 2200);
 }
 const taken = t => D.titles.some(x => x.toLowerCase() === t.toLowerCase());
-function freeName(t){ let n = t, i = 2; while(taken(n)) n = t + ' ' + i++; return n; }
 
 // ---- the mini-reel --------------------------------------------------------------
 function show(stage){
   S.stage = stage;
-  $('#pick').hidden = stage !== 'pick'; $('#reel').hidden = $('#undo').hidden = stage !== 'reel';
+  $('#pick').hidden = stage !== 'pick'; $('#keep').hidden = $('#reel').hidden = $('#undo').hidden = stage !== 'reel';
   S.pending = null; S.shown = null; S.queue = [];
   scrollTo(0, 0);
   if(stage === 'reel') drawReel(); else { S.sugg = null; drawWall(); }
@@ -602,17 +609,10 @@ function show(stage){
 }
 $('#deal').addEventListener('click', () => show('reel'));
 const current = () => S.order.length < S.target ? S.queue.find(f => !S.verdicts[f.slug]) || null : null;
-function pads(){
-  if(!S.pending) return `<div class="pads"><button class="pl" data-key="ArrowLeft">Haven’t seen<small>←</small></button><span class="pm">Seen it?</span><button data-key="ArrowRight">Seen it<small>→</small></button></div>`;
-  const L = LAND[S.pending], b = (cls, k, a) => `<button class="${cls} ${isPos(L[k]) ? 'pos' : ''}" data-key="${k}">${esc(label(S.pending, L[k]))}<small>${a}</small></button>`;
-  return `<div class="pads">${b('pu', 'ArrowUp', '↑')}${b('pl', 'ArrowLeft', '←')}<span class="pm">${S.pending === 'L' ? 'Haven’t seen' : 'Seen it'}</span>${b('', 'ArrowRight', '→')}${b('pd', 'ArrowDown', '↓')}</div>`;
-}
 function drawReel(){
   if(S.stage !== 'reel') return;
   const f = current(), n = S.order.length, liked = S.order.filter(s => isPos(S.verdicts[s].lv)).length;
-  $('#prog').innerHTML = Array.from({length: S.target}, (_, i) => `<i class="${i < n ? (isPos(S.verdicts[S.order[i]].lv) ? 'y' : 'n') : i === n ? 'c' : ''}"></i>`).join('');
-  $('#keeph').textContent = n ? `Like where this is going? ${liked} of ${n} look right so far.` : 'Like where this is going?';
-  $('#keep').classList.toggle('ready', n >= 4 && n < S.target);
+  $('#keeph').textContent = n ? `${liked} of ${n} look right so far` : '';
   $('#go').classList.toggle('quiet', n >= S.target);   // one main button at a time
   $('#undo').disabled = !n && !S.pending;
   if(!f){
@@ -632,8 +632,9 @@ function drawReel(){
   $('#card').innerHTML = `<div class="mini ${fresh ? 'in' : ''}"><div class="big"><span>${esc(f.title)}</span>${f.poster ? `<img src="${esc(f.poster)}" alt="" onerror="this.remove()">` : ''}</div>
     <div class="side"><div class="txt"><div class="kick">${n + 1} of ${S.target}</div><h1>${esc(f.title)}</h1>
     <p class="mt">${[f.year, (f.dirs || []).join(', '), rt, (f.genres || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</p>
+    ${(f.cast || []).length ? `<p class="mt cast">With ${esc(f.cast.slice(0, 3).join(', '))}</p>` : ''}
     <p class="wy">${esc((f.why || [])[0] || '')}</p></div>
-    <p class="sy">${esc(f.synopsis || '')}</p>${pads()}
+    <p class="sy">${esc(f.synopsis || '')}</p>${pads(S.pending)}
     <div class="under"><button class="linkish" id="later">Maybe later (space)</button><button class="linkish" id="tofilms">Change my films</button></div></div></div>`;
   S.queue.filter(x => x !== f && x.poster).slice(0, 3).forEach(x => { new Image().src = x.poster; });
 }
@@ -681,7 +682,7 @@ $('#go').addEventListener('click', async () => {
   const r = await post(API + '/pools', {title, description: $('#want').value.trim(), draft: draftId, notes: notes(), web: S.web,
     seeds: S.seeds.map(f => ({slug: f.slug, title: f.title, year: f.year})), criteria: told() ? {...c, feelings: S.web.beliefs} : c, lean: c.popularity_lean || 0,
     verdicts: S.order.map(s => { const v = S.verdicts[s]; return {slug: s, title: v.title, src: v.src, ms: v.ms, ...doc(v.side, v.lv)}; })});
-  if(r.error){ keeping = false; $('#err').textContent = r.error; go.disabled = false; go.innerHTML = 'Keep this pool &rarr;'; return; }
+  if(r.error){ keeping = false; $('#err').textContent = r.error; go.disabled = false; go.innerHTML = 'Keep this pool'; return; }
   location.href = r.url;
 });
 
@@ -693,7 +694,7 @@ const save = saveDraft;
 function told(){ const w = S.web; return !!(w && w.beliefs && (Object.keys(w.pulls || {}).length || (w.reacts || []).some(r => r.note || (r.why || []).length))); }
 const notes = () => ((S.web && S.web.reacts) || []).filter(r => r.note && (has(r.slug) || S.verdicts[r.slug] || S.passed.has(r.slug))).map(({slug, title, kind, note, why, drop}) => ({slug, title, kind, note, why, drop: drop || []}));
 function draftBody(){
-  return {title: $('#name').value.trim() || (S.seeds[0] ? 'Like ' + S.seeds[0].title : $('#want').value.trim().slice(0, 40)), named: S.nameTouched, text: $('#want').value.trim(), view: 'seed',
+  return {title: $('#name').value.trim() || (S.seeds[0] ? 'Like ' + S.seeds[0].title : $('#want').value.trim().slice(0, 40)), named: !!$('#name').value.trim(), text: $('#want').value.trim(), view: 'seed',
     seeds: S.seeds.map(({slug, title, year, poster, dirs}) => ({slug, title, year, poster, dirs})), picks: S.picks,
     removed: [...S.removed], passed: [...S.passed], stage: S.stage, verdicts: Object.fromEntries(S.order.map(s => [s, S.verdicts[s]])), web: S.web};
 }
@@ -705,7 +706,8 @@ function draftBody(){
     draftId = d.id; S.web = d.web || null; S.seeds = d.seeds || []; S.picks = d.picks || {}; S.removed = new Set(d.removed || []); S.passed = new Set(d.passed || []);
     S.verdicts = d.verdicts || {}; S.order = Object.keys(S.verdicts); S.target = Math.max(12, Math.ceil((S.order.length + 1) / 12) * 12);
     $('#want').value = d.text || ''; if(d.text || Object.keys(S.picks).length) $('#mood').open = true;
-    if(d.title){ $('#name').value = freeName(d.title); S.nameTouched = d.named !== false; }
+    // Only a name you typed comes back; older drafts didn't say which it was.
+    if(d.title && (d.named || d.named == null && !d.title.startsWith('Like '))){ $('#name').value = d.title; S.nameTouched = true; }
   }
   drawPicks(); drawSeeds(); drawWall();
   if(d && d.stage === 'reel' && S.seeds.length) show('reel');
@@ -780,7 +782,7 @@ def new_profile(scales):
 
 
 def start(profile, titles, back, scale, starters, draft=None):
-    return START.replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", view_switch("seed")).replace("__DRAFT_JS__", DRAFT_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
+    return START.replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", view_switch("seed")).replace("__VERDICT_JS__", VERDICT_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
         "profile": profile, "titles": titles, "back": back, "scale": scale,
         "starters": starters, "draft": draft}))
 

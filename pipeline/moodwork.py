@@ -137,6 +137,7 @@ def clean(body):
                    for r in lst("reacts")[:200] if isinstance(r, dict) and ok(r.get("slug")) and num(r.get("w"))],
         "exclude": {s for s in lst("exclude")[:600] if ok(s)},
         "wall": body.get("wall") is True,
+        "skip": list(dict.fromkeys(ids(body.get("skip")))), "shown": {s for s in lst("shown")[:60] if ok(s)},
         "picks": intake.clean_criteria(body.get("picks") if isinstance(body.get("picks"), dict) else {}),
     }
     for r in st["reacts"]:
@@ -231,24 +232,35 @@ def spread(rows, V, films, n, penalty):
 
 
 def threads(b, rows, V, films, likes, seen, graded, st):
-    """What we think you're after, strongest first, each with films carrying it."""
-    top = sorted((k for k, w in b.items() if w > 0.05), key=lambda k: -b[k])[:6]
-    hunch = maybe(b, rows, V, st)
-    while len(top) < 6 and hunch:   # loose ends to pull: hunches hang on as faint threads
-        top.append(hunch.pop(0))
-    cut = [k for k, w in st["pulls"].items() if w < 0]
-    out, used = [], set()
+    """Six branches with films to show: what we think you're after, strongest
+    first, then hunches, then whatever else good matches have in them. Themes
+    in `skip` have had their turn, so they only come back when little is left."""
+    top = sorted((k for k, w in b.items() if w > 0.05), key=lambda k: -b[k])
+    top += [k for k in maybe(b, rows, V, st) if k not in top]
+    common_ = collections.Counter()
+    for _, s in rows[:300]:
+        common_.update(V[s])
+    top += [k for k, _ in common_.most_common() if k not in top]
+    top = [k for k in top if st["pulls"].get(k, 0) >= 0]
+    turn = {k: i for i, k in enumerate(st["skip"])}      # longest ago first
+    top = [k for k in top if k not in turn] + sorted((k for k in top if k in turn), key=turn.get)
+    out, used = [], set(st["shown"])
     for k in top:
+        if sum(1 for t in out if t["films"]) == 6:
+            break
         mine = [r["slug"] for r in likes if V.get(r["slug"], {}).get(k, 0) >= 0.4]
         new = sorted(((0.6 * V[s].get(k, 0) + x, s) for x, s in rows[:400]
                       if V[s].get(k, 0) >= 0.5 and s not in seen and s not in graded and s not in used), reverse=True)[:3]
+        # A branch already on screen may only need its place kept; the page
+        # never starts a new one without films.
+        if not new and not st["shown"] and st["pulls"].get(k, 0) <= 0:
+            continue
         used |= {s for _, s in new}
         out.append({"id": k, "label": fe.LABEL[k], "w": round(b.get(k, 0.05), 2), "sure": st["pulls"].get(k, 0) > 0
                     or any(r["say"].get(k, 0) > 0 for r in st["reacts"]), "liked": mine,
                     "films": [dict(intake.film_card(films[s]), feels=chips(s, V[s], b),
                                    because=because(s, V[s], b, None)) for _, s in new]})
-    return {"on": out, "cut": [{"id": k, "label": fe.LABEL[k]} for k in cut],
-            "maybe": [{"id": k, "label": fe.LABEL[k]} for k in hunch]}
+    return {"on": out}
 
 
 def maybe(b, rows, V, st):

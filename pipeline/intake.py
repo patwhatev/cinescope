@@ -572,6 +572,7 @@ def film_card(r):
             "poster": "/posters/%s.jpg" % r["slug"] if r.get("poster") else None,
             "dirs": [n for _, n in r.get("directors") or []][:2],
             "genres": [n for _, n in r.get("genres") or []][:3],
+            "cast": (r.get("cast_billed") or [n for _, n in r.get("cast") or []])[:3],
             "runtime": r.get("runtime"), "synopsis": (r.get("synopsis") or "")[:420]}
 
 

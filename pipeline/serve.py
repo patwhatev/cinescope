@@ -360,12 +360,12 @@ def web_html(profile, draft=None, pool=None):
     import intake
     import poolops
     import web_page
-    hit = common.scale(common.config(profile=profile))["hit_min"]
+    sc = common.scale(common.config(profile=profile))
     have, names = films(), common.pools(profile)
     built = [n for n in names if os.path.exists(common.paths(profile, n).dailies)]
     known = [intake.film_card(have[s["slug"]]) for s in intake.starters() if s["slug"] in have]
     return web_page.page(profile, [common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
-                         hit, min(5, hit + 1), known[:12], draft=intake.load_draft(profile, draft) if draft else None,
+                         {k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "rating_tips", "interest_tips")}, known[:12], draft=intake.load_draft(profile, draft) if draft else None,
                          back=("/p/%s/%s/" % (profile, pool or built[0])) if pool or built else "/",
                          pool=poolops.web(profile, pool, have) if pool else None)
 

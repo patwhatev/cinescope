@@ -247,7 +247,7 @@ def save_web(profile, name, state, **kw):
     base = old["base"] if "base" in old else crit.get("feelings")
     lst = lambda k: [x for x in state.get(k) or [] if isinstance(x, str)][:600] if isinstance(state.get(k), list) else []
     reacts = [r for r in state.get("reacts") or [] if isinstance(r, dict)][:300] if isinstance(state.get("reacts"), list) else []
-    data = {"base": base, "state": {"text": str(state.get("text") or "")[:500], "exclude": lst("exclude"), "out": lst("out"),
+    data = {"base": base, "state": {"text": str(state.get("text") or "")[:500], "exclude": lst("exclude"), "skip": lst("skip"),
                                     "pulls": state.get("pulls") if isinstance(state.get("pulls"), dict) else {}, "reacts": reacts}}
     path = _web_path(profile, name)
     with open(path + ".tmp", "w", encoding="utf-8") as fh:

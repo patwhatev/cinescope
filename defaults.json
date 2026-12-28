@@ -20,7 +20,6 @@
   "popularity_pivot": 20000,
   "popularity_lean": 0.0,
   "gem_max_rating_count": 100000,
-  "old_before_year": 2003,
   "filter_reserve": 40,
   "popularity_clamp": [0.62, 1.25],
   "person_boost": {},

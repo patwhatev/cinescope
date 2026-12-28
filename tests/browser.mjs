@@ -30,7 +30,7 @@ try{
   ws.onmessage = m => { const d = JSON.parse(m.data); if(d.id) wait[d.id]?.(d); if(d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description); };
   const cmd = (method, params = {}) => new Promise(r => { wait[++id] = r; ws.send(JSON.stringify({id, method, params})); });
   const js = async e => { const d = await cmd('Runtime.evaluate', {expression: e, awaitPromise: true, returnByValue: true}); if(d.result.exceptionDetails) throw Error(e + ': ' + d.result.exceptionDetails.exception?.description); return d.result.result.value; };
-  const down = (key, repeat = false) => cmd('Input.dispatchKeyEvent', {type: 'keyDown', key, code: key, autoRepeat: repeat});
+  const down = (key, repeat = false) => cmd('Input.dispatchKeyEvent', {type: 'keyDown', key, code: key, autoRepeat: repeat, ...(key === 'Enter' ? {text: '\r', windowsVirtualKeyCode: 13} : {})});
   const up = key => cmd('Input.dispatchKeyEvent', {type: 'keyUp', key, code: key});
   const press = async key => { await down(key); await sleep(90); await up(key); };
   const hold = async key => { await down(key); for(let i = 0; i < 8; i++){ await sleep(30); await down(key, true); } await up(key); };
@@ -48,7 +48,8 @@ try{
   await cmd('Page.addScriptToEvaluateOnNewDocument', {source: "try{localStorage.setItem('cinescope-onboarded','1');sessionStorage.setItem('cinescope-ident','1')}catch(e){}"});
   const open = async (p, ready) => { await cmd('Page.navigate', {url: base + p}); if(!await until(() => js(`location.pathname===${JSON.stringify(p.split('?')[0])}&&document.readyState==='complete'&&!!document.querySelector(${JSON.stringify(ready)})`))) throw Error(p + ' did not open'); };
   const title = async () => (await text('.focus h1.t'))?.toLowerCase()   /* css sets it in capitals */, armed = () => has('#cp.armed');
-  const strip = () => js("[...document.querySelectorAll('#strip button')].map(b=>b.dataset.s)");
+  // What's coming up, best first, as the Reel tab lists it.
+  const strip = async () => { await js("document.querySelector('[data-tab=reel]').click()"); const r = await js("[...document.querySelectorAll('[data-a=tile]')].filter(b=>!b.querySelector('.vb')).map(b=>b.dataset.s)"); await js("document.querySelector('[data-tab=grade]').click()"); return r; };
   // slug -> {year, count, reserve}, read from the page the way a browser gets it
   const cards = Object.fromEntries((JSON.parse((await (await fetch(base + '/p/tester/quiet/')).text()).split('\n').find(l => l.startsWith('const DATA = ')).slice(13).trim().replace(/;$/, '')).films).map(f => [f.slug, f]));
 
@@ -65,6 +66,8 @@ try{
   const g1 = Object.values(await grades()).find(g => g.title.toLowerCase() === a); ok('← ↑ puts it on the watchlist', g1?.status === 'unseen' && g1.interest === 5, JSON.stringify(g1));
   a = await title(); await hold(' '); await sleep(150);
   ok('holding space passes one film, not several', (await text('#last .tt b')).toLowerCase() === a);
+  ok('the card names three actors', /^With [^,]+(, [^,]+){0,2}$/.test(await text('.focus .cast')), await text('.focus .cast'));
+  ok('no row of films under the card', !await has('#strip'));
   ok('no stamp or slide-away on the poster', !await has('#main .stamp') && !await has('.ghost'));
 
   console.log('\nUndo');
@@ -76,36 +79,65 @@ try{
 
   console.log('\nFilters');
   const every = f => js('1').then(strip).then(s => s.length > 0 && s.every(x => f(cards[x])));
-  const rare = f => f.count > 0 && f.count < 100000, old = f => +f.year < 2003;
+  const rare = f => f.count > 0 && f.count < 100000, dec = (...ds) => f => ds.includes(Math.max(1940, Math.floor(f.year / 10) * 10));
+  const filt = async sel => { if(!await has('.fbody')) await click('[data-a=filters]'); await click(sel); };
   const s0 = await strip();
-  ok('starts on any/all, without the reserve', await every(f => !f.reserve));
-  await click('[data-a=cut][data-c=gems][data-v="1"]'); const s1 = await strip();
-  ok('rare gems: only little-seen films, coming up too', await every(rare)); ok('the upcoming row changed', s1.join() !== s0.join());
-  await click('[data-a=cut][data-c=old][data-v="1"]'); const s2 = await strip();
-  ok('with nothing new: little-seen and before 2003', await every(f => rare(f) && old(f)) && s2.length >= 10, s2.length + ' films');
-  await click('[data-a=cut][data-c=gems][data-v="0"]'); ok('nothing new alone: before 2003, any size', await every(old) && (await strip()).some(s => !rare(cards[s])));
-  await press('n'); ok('N switches back to everything', await every(f => !f.reserve) && (await strip()).some(s => !old(cards[s])) && (await strip()).some(s => !rare(cards[s])));
-  await press('g'); await open('/p/tester/quiet/', '.focus'); ok('the choice survives a reload', await every(rare)); await press('g');
+  ok('starts on everything, without the reserve, filters folded away', await every(f => !f.reserve) && !await has('.fbody'));
+  await click('[data-a=filters]'); ok('Filters opens rare gems and nine decades', await has('.fbody [data-a=gems]') && await js("document.querySelectorAll('.fbody [data-a=dec]').length===9&&/pre-1950/i.test(document.querySelector('.fbody [data-a=dec]').innerText)"));
+  await click('.fbody [data-a=gems][data-v="1"]'); ok('it stays open while you choose', await has('.fbody')); const s1 = await strip();
+  ok('rare gems: only little-seen films, coming up too', await every(rare)); ok('the upcoming films changed', s1.join() !== s0.join());
+  await filt('[data-a=dec][data-v="1970"]'); ok('with the 1970s: little-seen and from the 70s', await every(f => rare(f) && dec(1970)(f)) && (await strip()).length >= 5, (await strip()).length + ' films');
+  await filt('[data-a=dec][data-v="1990"]'); ok('two decades at once', await every(f => rare(f) && dec(1970, 1990)(f)) && (await strip()).some(s => dec(1970)(cards[s])) && (await strip()).some(s => dec(1990)(cards[s])));
+  await filt('[data-a=gems][data-v="0"]'); ok('decades alone: any size', await every(dec(1970, 1990)) && (await strip()).some(s => !rare(cards[s])));
+  ok('the button counts what is on', (await text('.fbtn')).includes('2')); await open('/p/tester/quiet/', '.focus'); ok('the choice survives a reload', await every(dec(1970, 1990)));
+  await filt('[data-a=nofilter]'); ok('clearing brings everything back', await every(f => !f.reserve) && (await strip()).length >= s0.length - 1); await press('Escape'); ok('Esc folds it away', !await has('.fbody'));
   const s3 = await strip(); await press('Tab'); ok('Tab skips', (await strip())[0] === s3[1]);
-  await press('g'); await press('g'); ok('switching deals the row afresh, skipped film last', (await strip())[0] === s3[1] && !(await strip()).includes(s3[0]));
+  await press('g'); await press('g'); ok('switching deals again, skipped film last', (await strip())[0] === s3[1] && (await strip()).at(-1) === s3[0]);
+
+  console.log('\nWatchlist');
+  const names = () => js("[...document.querySelectorAll('.list:not(.picks .list) .lvl')].map(x=>x.textContent)");
+  await press('ArrowLeft'); await press('ArrowUp'); await press('ArrowLeft'); await press('ArrowRight'); await sleep(200);
+  ok('one tab for both lists', await js("[...document.querySelectorAll('#tabs button')].map(b=>b.dataset.tab).join()==='grade,list,sort,reel'"));
+  await click('[data-tab=list]'); ok('both show, labelled Watchlist and Like', (await names()).join() === 'Watchlist,Watchlist,Like', (await names()).join());
+  await click('[data-a=love][data-v="1"]'); ok('only the ones I love', (await names()).join() === 'Watchlist,Watchlist');
+  await cmd('Page.reload'); await sleep(300); await until(() => has('.lhead')); ok('the choice is kept', (await names()).join() === 'Watchlist,Watchlist'); await click('[data-a=love][data-v="0"]'); await click('[data-a=promote]'); await sleep(200);
+  ok('↑ Watchlist moves a like up', (await names()).join() === 'Watchlist,Watchlist,Watchlist'); await click('[data-a=demote]'); await sleep(200); ok('↓ Like moves one back down', (await names()).join() === 'Watchlist,Watchlist,Like'); ok('the word shortlist is gone', !/shortlist/i.test(await js('document.body.innerText'))); await click('[data-tab=grade]');
 
   console.log('\nThe Web and the Wall');
-  await open('/p/tester/new?view=web', '[data-st]'); await click('[data-st="0"]'); ok('picking a film asks what it was', await until(() => has('#fnote')));
-  const idle = () => until(() => js('!busy'));
-  await idle(); await js("document.querySelector('#fnote').focus()"); await cmd('Input.insertText', {text: 'loved how lonely it was, not the jokes'});
-  await js("document.querySelector('.say[data-own]').requestSubmit()"); await sleep(50); await idle();
+  const idle = () => until(() => js('!!R&&!busy')), web = () => js("JSON.stringify(web.map(t=>t&&[t.id,t.films.map(f=>f.slug)]))").then(JSON.parse);
+  await js("try{sessionStorage.setItem('cinescope-view','web')}catch(e){}"); await open('/p/tester/new?view=web', '[data-st]'); await click('[data-st="0"]'); await idle();
+  ok('picking a film opens its web, with no questions', await until(() => has('#web .nd.f')) && !await has('.pan'));
+  ok('no earlier picks above it, no reel below it', !await has('.tray') && !await has('.reelbox') && !await has('.strip'));
+  ok('the name starts blank, asking to be filled in', await js("(()=>{const n=document.querySelector('#name');return n.value===''&&n.placeholder==='Name this pool'})()"));
+  await click('#keep'); ok('and keeping without one asks for it', /name/i.test(await text('#kerr')) && await js("document.activeElement.id==='name'")); await js('document.activeElement.blur()');
+  ok('naming and keeping are at the top', await js("document.querySelector('#name').getBoundingClientRect().bottom<110&&document.querySelector('#keep').getBoundingClientRect().bottom<110"));
+  const w0 = await web(), spot = () => js("JSON.stringify([...document.querySelectorAll('.nd.t')].map(n=>[n.querySelector('[data-cut]').dataset.cut,n.style.left,n.style.top]))").then(JSON.parse), p0 = await spot();
+  await click(`.nd [data-cut="${w0[1][0]}"]`); await sleep(60); await idle(); await sleep(500); const w1 = await web(), p1 = await spot();
+  ok('× grows a new branch in its place and leaves every other one alone', w1[1] && w1[1][1].length > 0 && !w0.some(t => t[0] === w1[1][0]) && w0.every((t, i) => i === 1 || JSON.stringify(t) === JSON.stringify(w1[i])), JSON.stringify([w0, w1])); ok('and nothing moves', p1.length === p0.length && p1.every(p => p0.some(q => q.slice(1).join() === p.slice(1).join())));
+  await press('z'); await sleep(60); await idle(); ok('undo puts the same branch back', JSON.stringify(await web()) === JSON.stringify(w0));
+  await click('[data-renew]'); await sleep(60); await idle(); const w3 = await web(), had = w0.flatMap(t => t[1]);
+  ok('Refresh web brings new branches and new films', w3.length > 0 && w3.every(t => t[1].length > 0) && w3.some(t => !w0.some(o => o[0] === t[0])) && w3.every(t => t[1].every(s => !had.includes(s))), JSON.stringify([w0, w3]));
+  await press('z'); await sleep(60); await idle(); ok('and undo brings the old web back', JSON.stringify(await web()) === JSON.stringify(w0));
+  const f1 = w0[0][1][0]; await click(`.nd.f[data-film="${f1}"]`); await hold('ArrowRight'); ok('holding → only says "seen it"', await js("armed==='R'&&!!open&&S.reacts.length===1"));
+  await press('Escape'); ok('Esc takes the first key back', await js('armed===null&&!!open')); await click('.addn summary'); await js("document.querySelector('#fnote').focus()"); await cmd('Input.insertText', {text: 'loved how lonely it was, not the jokes'}); await press('Enter');
+  await press('ArrowRight'); await press('ArrowUp'); await idle();
+  ok('→ ↑ grades it and closes, no follow-up question', await js(`(()=>{const r=S.reacts.find(r=>r.slug==='${f1}');return !open&&!document.querySelector('.pan')&&r.v.side==='R'&&r.v.lv===5&&r.note.startsWith('loved how')})()`));
   ok('the note is read back', (await text('.nh'))?.includes('More: The loneliness') && (await text('.nh')).includes('Less: How stupid it is'), await text('.nh'));
-  await click('[data-shut]'); await sleep(100); ok('the web draws', await has('#web .nd.f'));
-  await click('.nd.f'); await js("document.activeElement.blur()"); await hold('1'); await idle(); ok('holding a number key reacts once', await js('S.reacts.length') === 2);
-  await click('[data-shut]'); await click('[data-view=wall]'); ok('the wall fills', await until(() => js("document.querySelectorAll('.wall .tile').length>=12")));
-  const n0 = await js('S.reacts.length'); await click('[data-addw]'); await sleep(50); await idle(); ok('one click adds a film', await js('S.reacts.length') === n0 + 1 && await js("document.querySelectorAll('.tray .ti').length") === n0 + 1);
+  const w2 = await web(); ok('grading swaps only that film', w0.every((t, i) => w2[i][0] === t[0] && t[1].every(s => s === f1 || w2[i][1].includes(s))) && !w2.flat(2).includes(f1), JSON.stringify([w0, w2]));
+  const f2 = await js("document.activeElement.dataset.film||''"); ok('the next film is ready', !!f2); await press('ArrowRight'); const f3 = await js('document.activeElement.dataset.film'); ok('arrows walk the web', !!f3 && f3 !== f2);
+  await js('document.activeElement.click()'); await press('ArrowLeft'); await press('ArrowLeft'); await idle(); ok('← ← is not for me', await js(`(()=>{const v=S.reacts.find(r=>r.slug==='${f3}').v;return v.side==='L'&&v.lv<=2})()`));
+  await click('#views [data-go=wall]'); ok('the wall fills', await until(() => js("document.querySelectorAll('.wall .tile').length>=12")));
+  ok('Show different films is upper right, level with the search', await js("(()=>{const b=document.querySelector('[data-fresh]').getBoundingClientRect(),q=document.querySelector('#q').getBoundingClientRect(),w=document.querySelector('#wall').getBoundingClientRect();return Math.abs((b.top+b.bottom)-(q.top+q.bottom))<6&&Math.abs(b.right-w.right)<2&&b.bottom<=w.top})()"));
+  ok('every film on the wall has an × you can see', await js("[...document.querySelectorAll('.wall .tile')].every(t=>{const x=t.querySelector('.pass');return x&&+getComputedStyle(x).opacity>.5&&x.getBoundingClientRect().width>=24})"));
+  const nx = await js('S.reacts.length'), sx = await js("document.querySelector('[data-passw]').dataset.passw"); await idle(); await click('[data-passw]'); await sleep(50); await idle(); ok('× takes a film off the wall', await js(`!document.querySelector('.wall [data-slug="${sx}"]')&&S.reacts.find(r=>r.slug==='${sx}').kind==='no'`)); await press('z'); await sleep(50); await idle(); ok('and undo forgets it', await js('S.reacts.length') === nx);
+  const n0 = await js('S.reacts.length'); await idle(); await click('[data-addw]'); await sleep(50); await idle(); ok('one click adds a film', await js('S.reacts.length') === n0 + 1);
   await click('.top .undoi'); await sleep(50); await idle(); ok('undo takes it out', await js('S.reacts.length') === n0);
-  await js("document.querySelector('#name').value='From the web'"); await click('#keep');
+  await js("document.querySelector('#name').value='From the web';document.querySelector('#name').dispatchEvent(new Event('input',{bubbles:true}))"); await click('#keep');
   ok('keeping it opens a reel', await until(() => js("location.pathname==='/p/tester/from-the-web/'&&!!document.querySelector('.focus')"), 20000));
   const kept = path.join(app, 'profiles/tester/pools/from-the-web'); ok('the note is saved with the pool', fs.existsSync(kept + '/notes.json') && fs.readFileSync(kept + '/notes.json', 'utf8').includes('lonely'));
 
   console.log('\nSwitching between seed & grade and the web');
-  const go = async v => { await click(`[data-go=${v}]`); if(!await until(() => js(`document.readyState==='complete'&&!!document.querySelector('[data-go=${v}].on')`))) throw Error('did not switch to ' + v); await sleep(150); };
+  const go = async v => { await click(`#views [data-go=${v}]`); if(!await until(() => js(`document.readyState==='complete'&&!!document.querySelector('#views [data-go=${v}].on')`))) throw Error('did not switch to ' + v); await sleep(150); };
   const drafts = async () => (await (await fetch(base + '/api/p/tester/pools')).json()).drafts;
   await open('/p/tester/new', '[data-add]'); ok('one button leads to the web, no "three ways"', (await text('#viaweb')).toLowerCase() === 'seed via related web' && !(await text('body')).toLowerCase().includes('three new ways'));
   await click('[data-add]'); await sleep(100); await until(() => js("!document.querySelector('#deal').disabled&&!!S.sugg")); await click('#deal'); await until(() => js('!!current()'));
@@ -113,8 +145,8 @@ try{
   const seed0 = await js('S.seeds[0].slug'), v0 = await js('JSON.stringify(S.order.map(s=>[s,S.verdicts[s].side,S.verdicts[s].lv]))'), [lovedOne, neverOne] = JSON.parse(v0).map(x => x[0]);
   await go('web'); await until(() => js('!!R&&!busy'));
   ok('the web opens with the same films', await js(`S.reacts.some(r=>r.slug==='${seed0}'&&r.w>0)&&S.reacts.some(r=>r.slug==='${lovedOne}'&&r.w===1)&&S.reacts.some(r=>r.slug==='${neverOne}'&&r.w===-1)`));
-  await click(`[data-mine="${lovedOne}"]`); await until(() => has('#fnote')); await js("document.querySelector('#fnote').focus()"); await cmd('Input.insertText', {text: 'loved how lonely it was'}); await click('[data-next]'); await until(() => js('!busy&&!open'));
-  await click('[data-view=wall]'); await until(() => has('[data-addw]')); const added = await js("document.querySelector('[data-addw]').dataset.addw"); await click('[data-addw]'); await sleep(50); await until(() => js('!busy'));
+  await js(`mine('${lovedOne}')`); await click('.addn summary'); await js("document.querySelector('#fnote').focus()"); await cmd('Input.insertText', {text: 'loved how lonely it was'}); await click('[data-shut]'); await sleep(50); await until(() => js('!busy&&!open'));
+  await click('#views [data-go=wall]'); await until(() => has('[data-addw]')); const added = await js("document.querySelector('[data-addw]').dataset.addw"); await click('[data-addw]'); await sleep(50); await until(() => js('!busy'));
   await go('seed'); await until(() => js('!!current()'));
   const v1 = JSON.parse(await js('JSON.stringify(S.order.map(s=>[s,S.verdicts[s].side,S.verdicts[s].lv]))'));
   ok('grades come back exactly as given', JSON.parse(v0).every(x => v1.some(y => y.join() === x.join())), JSON.stringify(v1)); ok('a film added in the web counts as graded', v1.some(x => x[0] === added)); ok('it reopens on grading, with the seed film', await js(`S.stage==='reel'&&S.seeds.length===1&&S.seeds[0].slug==='${seed0}'`));
@@ -130,30 +162,36 @@ try{
   await go('seed'); ok('a start from words carries over too', await js("document.querySelector('#want').value==='lonely, but funny'")); await go('web'); ok('and back', await until(() => js("S.text==='lonely, but funny'&&!!R")));
 
   console.log('\nThe web for a pool you kept');
-  const settle = () => until(() => js("!!R&&!busy&&!!document.querySelector('.tray .ti')")), prof = f => JSON.parse(fs.readFileSync(path.join(app, 'profiles/tester', f)));
-  const toWeb = async () => { await click('#b-web'); if(!await until(() => js("location.pathname==='/p/tester/both-ways/web'&&document.readyState==='complete'&&!!document.querySelector('[data-go=web].on')"))) throw Error('no web'); await settle(); };
-  const toGrade = async () => { await click('.top [data-go=seed]'); if(!await until(() => js("location.pathname==='/p/tester/both-ways/'&&!!document.querySelector('.focus')"))) throw Error('no grade page'); await sleep(300); };
+  const settle = () => until(() => js("!!R&&!busy")), prof = f => JSON.parse(fs.readFileSync(path.join(app, 'profiles/tester', f)));
+  const toWeb = async () => { await click('#views [data-v=web]'); if(!await until(() => js("location.pathname==='/p/tester/both-ways/web'&&document.readyState==='complete'&&!!document.querySelector('#views [data-go=web].on')"))) throw Error('no web'); await settle(); };
+  const toGrade = async () => { await click('#views [data-go=seed]'); if(!await until(() => js("location.pathname==='/p/tester/both-ways/'&&!!document.querySelector('.focus')"))) throw Error('no grade page'); await sleep(300); };
   await open('/p/tester/both-ways/', '.focus'); await until(() => js("document.querySelector('#ident').hidden")); await toWeb();
-  ok('the page says which view you are in', await js("document.querySelector('[data-go=web]').getAttribute('aria-pressed')==='true'"));
+  ok('the page says which view you are in', await js("document.querySelector('#views [data-go=web]').getAttribute('aria-pressed')==='true'"));
   const k0 = await grades(), fk = () => js("JSON.stringify(S.reacts.map(r=>[r.slug,r.w>0,!!r.mine]))").then(JSON.parse);
   ok('it opens on the pool’s own films', (await fk()).some(r => r[0] === lovedOne && r[1]) && (await fk()).some(r => r[0] === neverOne && !r[1]) && (await fk()).every(r => !r[2]), JSON.stringify(await fk()));
   ok('with what was said when it was made', await js(`S.reacts.find(r=>r.slug==='${lovedOne}').note==='loved how lonely it was'`));
   await sleep(700); ok('just looking changes nothing', JSON.stringify(await grades()) === JSON.stringify(k0));
-  if(!await has('#wall')) await click('[data-view=wall]'); await until(() => has('[data-addw]')); const put = await js("document.querySelector('[data-addw]').dataset.addw"); await click('[data-addw]');
+  await click('#views [data-go=wall]'); await until(() => has('[data-addw]')); const put = await js("document.querySelector('[data-addw]').dataset.addw"); await click('[data-addw]');
   ok('one click saves it to the pool', await until(async () => { const g = (await grades())[put]; return g?.interest === 4 && g.pool === 'both-ways'; }), JSON.stringify((await grades())[put]));
   await until(() => js('!busy')); await click('.top [data-undo]'); ok('undo takes it back out', await until(async () => !(await grades())[put]?.status)); await until(() => js('!busy'));
-  await click(`[data-unadd="${lovedOne}"]`); await sleep(900); ok('taking an old film out of the web keeps its verdict', (await grades())[lovedOne].rating === 5 && !(await fk()).some(r => r[0] === lovedOne));
-  await until(() => js('!busy')); await click('[data-view=web]'); await until(() => has('.nd [data-pull]')); const th = await js("document.querySelector('.nd [data-pull]').dataset.pull"); await click('.nd [data-pull]'); await until(() => js('!busy'));
-  await click('[data-view=wall]'); await until(() => js("!busy&&!!document.querySelector('[data-addw]')")); const put2 = await js("document.querySelector('[data-addw]').dataset.addw"); await click('[data-addw]'); await toGrade();
+  await js(`mine('${lovedOne}')`); await press('ArrowRight'); await press('ArrowLeft'); ok('re-grading an old film here saves', await until(async () => (await grades())[lovedOne].rating < 4)); await until(() => js('!busy'));
+  await press('z'); ok('and undo restores the verdict it had', await until(async () => (await grades())[lovedOne].rating === 5), JSON.stringify((await grades())[lovedOne])); await until(() => js('!busy'));
+  await click('#views [data-go=web]'); await until(() => has('.nd [data-pull]')); const th = await js("document.querySelector('.nd [data-pull]').dataset.pull"); await click('.nd [data-pull]'); await until(() => js('!busy'));
+  await click('#views [data-go=wall]'); await until(() => js("!busy&&!!document.querySelector('[data-addw]')")); const put2 = await js("document.querySelector('[data-addw]').dataset.addw"); await click('[data-addw]'); await toGrade();
   ok('switching straight away loses nothing', (await grades())[put2]?.interest === 4 && prof('pools/both-ways/web.json').state.pulls[th] === 1);
   ok('a pulled thread steers the next recut', prof('profile.json').pools['both-ways'].settings.criteria.feelings[th] > 0);
-  await toWeb(); ok('and it is all there on return', await js(`S.pulls['${th}']===1&&S.out.includes('${lovedOne}')&&S.reacts.some(r=>r.slug==='${put2}'&&r.mine)`));
+  await toWeb(); ok('and it is all there on return', await js(`S.pulls['${th}']===1&&S.reacts.some(r=>r.slug==='${put2}'&&r.mine)`));
   await toGrade(); await fetch(base + '/api/p/tester/grades/' + put2, {method: 'POST', body: JSON.stringify({title: put2, status: 'seen', rating: 5, pool: 'both-ways'})});
-  await toWeb(); await click(`[data-unadd="${put2}"]`); await sleep(900); ok('a film you re-graded since is never ungraded here', (await grades())[put2]?.rating === 5);
-  await open('/p/tester/', '#b-web'); ok('the web switch sits above the filters, not in the tabs', await js("!document.querySelector('#tabs #b-web')&&document.querySelector('.tools').firstElementChild.contains(document.querySelector('#b-web'))&&document.querySelector('#b-web').getBoundingClientRect().bottom<=document.querySelector('[data-c=gems]').getBoundingClientRect().top")); await until(() => js("document.querySelector('#ident').hidden")); await click('#b-web'); ok('from the mix it asks which pool', await until(() => has('#pop.open [data-a=web][data-p=both-ways]')));
+  await toWeb(); await js(`mine('${put2}')`); ok('a film you re-graded since can’t be taken out here', !await has('[data-unadd]') && (await text('.pan .bc')).length > 0);
+  const box = () => js("(()=>{const r=document.querySelector('#views').getBoundingClientRect();return [Math.round(r.right),Math.round(r.top),Math.round(r.width)].join()})()"), at = [];
+  for(const [p, sel] of [['/p/tester/', '.focus'], ['/p/tester/both-ways/', '.focus'], ['/p/tester/both-ways/web', '#app'], ['/p/tester/new', '[data-add]'], ['/p/tester/new?view=web', '#q']]){ await open(p, sel); await sleep(350); at.push(await box()); }
+  ok('Card / Web / Wall is in the same spot on every page', new Set(at).size === 1, at.join(' | '));
+  await open('/p/tester/', '.focus'); await click('#views [data-v=wall]'); ok('from the mix it asks which pool', await until(() => has('#pop.open [data-a=view][data-v=wall][data-p=both-ways]'))); await click('#pop [data-p=both-ways]'); ok('and opens the view you chose', await until(() => js("location.pathname==='/p/tester/both-ways/web'&&!!document.querySelector('#views [data-go=wall].on')")));
+
 
   console.log('\nStarting from three films');
   await open('/p/tester/new', '[data-add]'); await click('[data-add]'); await until(() => js("!document.querySelector('#deal').disabled")); await click('#deal'); await until(() => js('!!current()'));
+  ok('no progress bar, a blank name, and three actors', !await has('#prog') && await js("document.querySelector('#name').value===''") && (await text('.mini .cast')).startsWith('With '));
   await hold('ArrowRight'); ok('holding → only answers "seen it"', await js("S.order.length===0&&S.pending==='R'")); await press('ArrowRight'); ok('the second key grades it', await js('S.order.length===1'));
   for(let i = 1; i < 12; i++){ await until(() => js('!!current()')); await js("key('ArrowLeft');key('ArrowRight')"); }
   ok('after 12, "Deal 12 more" is the main button', await until(() => has('#again.cta')));

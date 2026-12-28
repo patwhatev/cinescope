@@ -132,23 +132,24 @@ The description goes under the pool in profile.json along with `criteria` and
 
 **Seed via related web** on the New pool page, or the switch in its header,
 opens the other way in. Name one film you've never quite shaken and it opens
-out into the feelings it might be about, each a thread you can pull closer or
-cut. Its **Wall** (V) shows the same matches as a grid: one click adds a film,
-and the grid adjusts.
+out into the feelings it might be about, each a branch you can pull closer (+)
+or swap for another (×). Swapping one leaves the rest of the web as it was, and
+**Refresh web** starts over with new branches and new films. Open a film to
+grade it with the same two arrow keys as everywhere else. The **Wall** (V) shows
+the same matches as a grid: one click adds a film.
 
 The two views share one draft, so you can switch at any point. Films you pick,
 grades, notes and threads all carry over, and what you said in the web helps
 choose the films you're dealt to grade.
 
-A pool you've kept has a web too: the **Related web**
-switch above the Rare gems one on the grading page. It
-opens on the pool's own films. What you add or rate there is saved to the pool
-straight away, and pulling threads or giving reasons steers its next recut.
+A pool you've kept has a web too, from the same switch on its grading page. It
+opens on the pool's own films. What you grade or add there is saved to the pool
+straight away, and pulling branches or leaving notes steers its next recut.
 
-After any reaction you can leave a note on that film ("loved how lonely it was,
-not the jokes"). The page shows what it heard as more/less chips you can remove,
-and says so when it couldn't read one. Notes are saved with the pool in
-`notes.json`.
+**Add a note**, on any film you open in the web, takes your own words ("loved
+how lonely it was, not the jokes"). The page shows what it heard as more/less
+chips you can remove, and says so when it couldn't read one. Notes are saved
+with the pool in `notes.json`.
 
 The web runs on feelings (`feelings.py`): 42 of them, such as lonely, deadpan
 or slow dread, each with a hand-written list of words people use for it. A film
@@ -216,7 +217,7 @@ two gives the verdict:
 
 | | ← against | → for | ↑ strongly for | ↓ strongly against |
 |---|---|---|---|---|
-| **← haven't seen** | a firm no (`miss_max`) | shortlist: looks like a fit (`hit_min`) | watchlist: I mean to watch it | never |
+| **← haven't seen** | a firm no (`miss_max`) | like: looks like a fit (`hit_min`) | watchlist: I mean to watch it | never |
 | **→ seen it** | didn't like (`dislike_max`) | a hit (`hit_min`) | one above `hit_min` | hated it (1) |
 
 ![Key one pressed: the compass shows where each second key lands](docs/img/tour-3.jpg)
@@ -240,7 +241,6 @@ seed in three presses.
 | Z / Backspace | undo, same as the circular arrow beside the film's title. It goes back up to 30 steps and survives a reload |
 | Esc | cancel a half-made verdict |
 | G | rare gems only / any and all |
-| N | nothing new (before 2003) / any and all |
 | R | live re-rank on / off |
 | ⌘K | jump to any pool, genre, profile, tab or film |
 | ? | every key, and the tour |
@@ -252,27 +252,33 @@ can confirm or break a hunch while it's fresh. The new order only lives in
 the page; the next recut replaces it. Press **R** (or click the
 per-minute counter) to turn it off.
 
-### Shortlist, watchlist, model picks
+**Filters**, beside the film's title, opens **Rare gems** (films few people
+have rated) and the decades, from pre-1950 to the 2020s. Pick any number of
+decades. Each shows how many films are left to grade.
+
+**Card, Web, Wall**, at the top right of every page you grade on, switches
+between one film at a time, the related web and the Wall.
+
+### Watchlist and model picks
 
 Unseen films you're for go one of two ways:
 
-- The **shortlist** (← →) holds likely fits you haven't committed to, best
-  model match first.
-- The **watchlist** (← ↑) holds the ones you mean to watch.
+- **Like** (← →) is for likely fits you haven't committed to.
+- **Watchlist** (← ↑) is for the ones you mean to watch.
 
-Both count as hits for tuning: a shortlist film trains at the scale's
+The **Watchlist** tab shows both, the ones you mean to watch first. **Only
+ones I love** hides the likes. Select a film and press ↑ / ↓ to move it.
+"Watched it" turns it into a seen verdict with a 1–5 rating.
+
+Both count as hits for tuning: a like trains at the scale's
 `interest_weights` for `hit_min`, a watchlist film a little harder.
+`watchlist.csv` has a `list` column with the same split, where likes are
+called `shortlist`.
 
-In either list, select a film and press ↑ / ↓ to move it across. "Watched it"
-turns it into a seen verdict with a 1–5 rating. `watchlist.csv` has a `list`
-column with the same split.
-
-![The shortlist](docs/img/shortlist.jpg)
-
-**Model picks** sit under the shortlist. They are the model's best-scored
+**Model picks** sit under the list. They are the model's best-scored
 films you haven't graded, so discovery doesn't wait on the grading queue.
 Nothing there is yours until you press something: select a pick, then press
-→ to shortlist it, ↑ to put it on the watchlist, or ← to say no.
+→ to like it, ↑ to put it on the watchlist, or ← to say no.
 
 ![Model picks](docs/img/model-picks.jpg)
 
@@ -285,7 +291,7 @@ comfort zone (see *Measuring it*).
 
 ### Sort, reel, getting around
 
-**Sort** lays out every verdict in five groups: liked, watchlist, shortlist,
+**Sort** lays out every verdict in five groups: seen and liked, watchlist, like,
 didn't like and not for me. Each group is split by rung. Select a film,
 then:
 
@@ -365,11 +371,10 @@ Corrections, all in settings:
   well-regarded. `max_directors` can drop anthologies.
 - **`popularity_lean`.** 0 is neutral; above 0 lifts lesser-known films,
   below 0 favours well-known ones.
-- **`gem_max_rating_count`, `old_before_year`.** What the **Rare gems** and
-  **Nothing new** switches on the grading page let through: films rated by
-  fewer people than this, and films released before this year.
-  `filter_reserve` is how many extra films each reel carries for each; they
-  stay out of sight under **Any / all**.
+- **`gem_max_rating_count`.** **Rare gems** lets through films rated by fewer
+  people than this. `filter_reserve` is how many extra rare films each reel
+  carries for it, and half that for each decade. They stay out of sight until
+  a filter is on.
 - **`seed_obscurity_bonus`.** 0 is neutral; above 0 makes lesser-known
   seeds pull harder.
 
