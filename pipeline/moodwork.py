@@ -1,14 +1,12 @@
 """Working out what somebody is after when they can't say it themselves.
 
-The three new-pool openings (lab_pages.py) all talk to `think`. The page sends
-everything the person has done so far; back come the threads (what we believe
-they're after, and which films carry each one), the next films or the next
-pair to choose between, and a plain-words read-back. Nothing is stored here,
+The related web (web_page.py) talks to `think`. The page sends everything the
+person has done so far; back come the threads (what we believe they're after,
+and which films carry each one), more films, and a plain-words read-back. Nothing is stored here,
 so undo is just sending less.
 """
 import collections
 import math
-import random
 import re
 
 import common
@@ -25,30 +23,6 @@ NAMES = {
  "couple": "Coming Apart", "friends": "Good Company", "road": "On the Move", "crime": "Bad Plans", "puzzle": "Puzzles",
  "undone": "Coming Undone", "misfits": "Misfits", "raw": "Raw", "power": "Angry", "wonder": "Wonder", "future": "Strange Futures",
  "whimsy": "Whimsy", "camp": "Trash", "music": "Loud Music", "hope": "Lighter", "past": "Long Ago"}
-
-# The call. Each is a moment to recognise yourself in, not a genre.
-SCENES = [
- ("Strangers talking until it gets light.", {"talk": 1, "night": .8, "lonely": .4}),
- ("Someone drifting, with nowhere to be.", {"adrift": 1, "slow": .5, "lonely": .5}),
- ("A world that\u2019s one degree off.", {"off": 1, "dream": .7}),
- ("Something so stupid I can\u2019t breathe.", {"silly": 1, "friends": .4}),
- ("Missing somebody I never met.", {"yearning": 1, "ache": .8, "lonely": .4}),
- ("A door I know I shouldn\u2019t open.", {"dread": 1, "scare": .6}),
- ("People who\u2019d never fit anywhere, finding each other.", {"misfits": 1, "tender": .8}),
- ("Someone brilliant slowly coming apart.", {"undone": 1, "dread": .4}),
- ("To feel small, in a good way.", {"big": 1, "wonder": .5, "beauty": .6}),
- ("Bad decisions, made with total confidence.", {"crime": 1, "deadpan": .6, "cool": .4}),
- ("Being seventeen again, and how much it hurt.", {"young": 1, "memory": .7, "ache": .5}),
- ("The whole way home with the music up.", {"music": 1, "rush": .5, "cool": .5}),
- ("Two people being terribly honest with each other.", {"couple": 1, "talk": .7, "raw": .5}),
- ("To be looked after for two hours.", {"tender": 1, "hope": .9}),
- ("Something that makes me feel a bit sick.", {"shock": 1, "raw": .4}),
- ("Nothing happening, beautifully.", {"slow": 1, "beauty": .8}),
- ("A long drive away from everything.", {"road": 1, "adrift": .7}),
- ("Someone finally saying what\u2019s wrong with all of it.", {"power": .9, "satire": .8}),
- ("To be lied to by an expert.", {"puzzle": 1, "dread": .4}),
- ("A place that couldn\u2019t exist.", {"wonder": 1, "future": .5, "beauty": .4}),
-]
 
 STOP = set("""a an and the i im me my of to in on for with it its is are be was that this like something someone some want
 wants wanted looking look feel feels feeling film films movie movies about but not no so just really very kind sort of
@@ -82,16 +56,6 @@ def believe(state, V):
             # ones you liked don't, rather than everything in it.
             for k, x in v.items():
                 b[k] += 0.35 * w * x * (0.15 if b[k] > 0.3 else 1.0)
-    for win, lose, ans in state["duels"]:
-        a, c = V.get(win, {}), V.get(lose, {})
-        for k in set(a) | set(c):
-            x, y = a.get(k, 0.0), c.get(k, 0.0)
-            if ans == "both":
-                b[k] += 0.3 * min(x, y) + 0.1 * max(x, y)
-            elif ans == "neither":
-                b[k] -= 0.2 * max(x, y)
-            else:
-                b[k] += 0.45 * (x - y) + 0.12 * min(x, y)
     for k, w in state["pulls"].items():      # the last word on that thread
         b[k] = max(b[k], 0.0) + w if w > 0 else min(b[k], 0.0) + w
     return {k: round(max(-1.5, min(2.0, w)), 3) for k, w in b.items() if abs(w) >= 0.06}
@@ -171,11 +135,9 @@ def clean(body):
         "reacts": [{"slug": r["slug"], "w": max(-1.0, min(1.0, float(r["w"]))),
                     "why": ids(r.get("why"))[:8], "note": str(r.get("note") or "")[:240], "drop": ids(r.get("drop"))}
                    for r in lst("reacts")[:200] if isinstance(r, dict) and ok(r.get("slug")) and num(r.get("w"))],
-        "duels": [d for d in lst("duels")[:60] if isinstance(d, list) and len(d) == 3 and ok(d[0]) and ok(d[1])
-                  and d[2] in ("win", "both", "neither")],
         "exclude": {s for s in lst("exclude")[:600] if ok(s)},
         "wall": body.get("wall") is True,
-        "mode": body.get("mode") if body.get("mode") in ("deal", "duel", "web") else "deal",
+        "picks": intake.clean_criteria(body.get("picks") if isinstance(body.get("picks"), dict) else {}),
     }
     for r in st["reacts"]:
         r["say"] = say(r)
@@ -187,7 +149,7 @@ def think(films, cfg, body, graded=()):
     b = believe(st, V)
     space = _space(films, cfg)
     likes = [r for r in st["reacts"] if r["w"] > 0 and r["slug"] in films]
-    seen = {r["slug"] for r in st["reacts"]} | st["exclude"] | {s for d in st["duels"] for s in d[:2]}
+    seen = {r["slug"] for r in st["reacts"]} | st["exclude"]
     linked, themes = {}, []
     for r in likes:
         for n in films[r["slug"]].get("similar") or ():
@@ -197,7 +159,7 @@ def think(films, cfg, body, graded=()):
     rows, opening = [], len(st["reacts"]) < 3
     for s, v in V.items():
         f = films.get(s)
-        if not f or common.is_junk(f, cfg):
+        if not f or common.is_junk(f, cfg) or not common.passes_criteria(f, st["picks"]):
             continue
         x = fit(v, b) if b else 0.0
         if s in linked:
@@ -225,13 +187,6 @@ def think(films, cfg, body, graded=()):
     reel = spread(fresh, V, films, 10, 0.12)
     out = {"beliefs": b, "readback": readback(b), "reel": [card(s) for s in reel],
            "threads": threads(b, rows, V, films, likes, seen, graded, st), "unread": unread(st["text"])}
-    if st["mode"] == "duel":
-        out["pair"] = pair(rows, V, films, b, st, card)
-    else:
-        # While we're still guessing, neighbours in the deal should differ:
-        # two near-identical films only answer the question once.
-        k = len(st["reacts"])
-        out["deal"] = [card(s) for s in spread(fresh, V, films, 6, 0.45 if k < 4 else 0.25)]
     out["reacted"] = {r["slug"]: card(r["slug"]) for r in st["reacts"][-60:] if r["slug"] in films}
     if st["wall"]:
         out["wall"] = [card(s) for s in spread(fresh, V, films, 40, 0.12)]
@@ -277,13 +232,10 @@ def spread(rows, V, films, n, penalty):
 
 def threads(b, rows, V, films, likes, seen, graded, st):
     """What we think you're after, strongest first, each with films carrying it."""
-    web = st["mode"] == "web"
-    top = sorted((k for k, w in b.items() if w > (0.05 if web else 0.2)), key=lambda k: -b[k])[:6]
+    top = sorted((k for k, w in b.items() if w > 0.05), key=lambda k: -b[k])[:6]
     hunch = maybe(b, rows, V, st)
-    if web:   # a web needs loose ends to pull: hunches hang on as faint threads
-        while len(top) < 6 and hunch:
-            top.append(hunch.pop(0))
-        hunch = [k for k in hunch if k not in top]
+    while len(top) < 6 and hunch:   # loose ends to pull: hunches hang on as faint threads
+        top.append(hunch.pop(0))
     cut = [k for k, w in st["pulls"].items() if w < 0]
     out, used = [], set()
     for k in top:
@@ -312,47 +264,11 @@ def maybe(b, rows, V, st):
     return [k for k in sorted(lift, key=lambda k: -lift[k]) if lift[k] > 2][:4]
 
 
-def pair(rows, V, films, b, st, card):
-    """Two films that would teach us most: alike in what we already know,
-    opposite in what we don't."""
-    used = {s for d in st["duels"] for s in d[:2]} | st["exclude"]
-    asked = collections.Counter()
-    for x, y, _ in st["duels"]:
-        for k in set(V.get(x, {})) | set(V.get(y, {})):
-            asked[k] += abs(V.get(x, {}).get(k, 0) - V.get(y, {}).get(k, 0))
-    known = lambda s: films[s].get("poster") and (films[s].get("rating_count") or 0) >= 40000 and (films[s].get("rating") or 0) >= 3.3
-    pool = [(x, s) for x, s in rows if s not in used and known(s) and V[s]]
-    rng = random.Random(len(st["duels"]) * 7919 + sum(map(ord, "".join(sorted(used)))) % 99991)
-    pool = pool[:60] if st["duels"] or st["pulls"] else rng.sample(pool, min(60, len(pool)))
-    best, top = None, pool[0][0] if pool else 0
-    for i, (x, s) in enumerate(pool):
-        for y, t in pool[i + 1:]:
-            gap = sum(abs(V[s].get(k, 0) - V[t].get(k, 0)) / (1 + asked[k] + abs(b.get(k, 0))) for k in fe.IDS)
-            worth = gap / 8.0 + 1.5 * (min(x, y) - top) + rng.random() * 0.1
-            if best is None or worth > best[0]:
-                best = (worth, s, t)
-    if not best:
-        return None
-    _, s, t = best
-    def edge(a, c):
-        only = sorted((k for k, x in V[a].items() if x - V[c].get(k, 0) >= 0.35),
-                      key=lambda k: -(V[a][k] - V[c].get(k, 0)) - 0.3 * bool(fe.said(a, k)))
-        return [fe.LABEL[k] for k in only[:3]]
-    return [dict(card(s), edge=edge(s, t)), dict(card(t), edge=edge(t, s))]
-
-
 def seeds(st, V, films, b, reel):
     """Films to start the full search from: what you said yes to, best fit
     first, then our own top matches if you've given us fewer than three."""
     yes = {r["slug"]: r["w"] for r in st["reacts"] if r["w"] > 0}
-    for w, l, ans in st["duels"]:
-        if ans in ("win", "both"):
-            yes[w] = max(yes.get(w, 0), 0.5)
-        if ans == "both":
-            yes[l] = max(yes.get(l, 0), 0.5)
     mine = sorted((s for s in yes if s in films), key=lambda s: -(yes[s] + fit(V.get(s, {}), b)))
-    if st["duels"]:   # early rounds were guesses; keep the winners that still fit
-        mine = [s for s in mine if fit(V.get(s, {}), b) >= 0.35][:6]
     out = mine[:24]
     out += [s for s in reel if s not in out][:max(0, 3 - len(out))]
     return [{"slug": s, "title": films[s].get("title"), "year": films[s].get("year"), "yours": s in yes} for s in out]

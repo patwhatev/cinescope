@@ -359,7 +359,7 @@ class Lessons:
 
 
 def suggest(films, cfg, text, seeds=(), extra=None, removed=(), picks=None, exclude=(), limit=12,
-            signals=()):
+            signals=(), feelings=None):
     """Everything the intake page shows under "A start".
 
     extra    recs resolved from letterboxd this session, not in films.jsonl yet
@@ -369,6 +369,8 @@ def suggest(films, cfg, text, seeds=(), extra=None, removed=(), picks=None, excl
     exclude  films already shown or dismissed, so a refresh brings new ones
     signals  [(slug, -1..1)] mini-reel verdicts so far, oldest first: 1 loved
              it, 0.4 looks like a fit, 0 shrug, -1 never. See Lessons.
+    feelings what the related web heard, {feeling: weight}; it reorders
+             matches but never lets in a film with no other evidence
     """
     allf = dict(films)
     allf.update(extra or {})
@@ -526,6 +528,11 @@ def suggest(films, cfg, text, seeds=(), extra=None, removed=(), picks=None, excl
     # plus lessons, and don't let one director fill the deal.
     rows = [((s / best if best else 0.0) + learned, r, w)
             for s, r, w, learned, vouched in rows if s >= 0.3 * best or vouched]
+    if feelings:
+        import feelings as fe
+        import moodwork
+        F = fe.load(films)
+        rows = [(s + 0.4 * moodwork.fit(F.get(r["slug"], {}), feelings), r, w) for s, r, w in rows]
     rows.sort(key=lambda x: -x[0])
     lead, rest = [], []
     per = collections.Counter((r.get("directors") or [["?" + r["slug"]]])[0][0] for r, _ in judged[-6:])
@@ -768,8 +775,9 @@ def save_notes(profile, name, notes):
             ids = lambda k: [str(x)[:20] for x in n[k][:40]] if isinstance(n.get(k), list) else []
             out.append({"slug": n["slug"], "title": str(n.get("title") or "")[:200], "kind": str(n.get("kind") or "")[:8],
                         "note": str(n["note"]).strip()[:240], "why": ids("why"), "drop": ids("drop")})
-    if out:
-        with open(os.path.join(common.paths(profile, name).pool_dir, "notes.json"), "w", encoding="utf-8") as fh:
+    path = os.path.join(common.paths(profile, name).pool_dir, "notes.json")
+    if out or os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as fh:
             json.dump(out, fh, ensure_ascii=False, indent=1)
 
 

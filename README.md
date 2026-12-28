@@ -128,21 +128,29 @@ Until you keep it, a new pool is a draft: it's saved as you go, listed under
 The description goes under the pool in profile.json along with `criteria` and
 `popularity_lean`; your picks go in seeds.txt. Edit any of them by hand later.
 
-### Three openings on trial
+### The related web
 
-`/p/<profile>/try` has three ways to start a pool without naming films:
+**Seed via related web** on the New pool page, or the switch in its header,
+opens the other way in. Name one film you've never quite shaken and it opens
+out into the feelings it might be about, each a thread you can pull closer or
+cut. Its **Wall** (V) shows the same matches as a grid: one click adds a film,
+and the grid adjusts.
 
-- **The Call** asks a question, then deals films and asks what each one did to you.
-- **This or That** shows two films at a time and works out what your picks share.
-- **The Web** opens one film out into threads you can pull closer or cut. Its **Wall** view
-  (V) shows the same matches as a grid: one click adds a film, and the grid adjusts.
+The two views share one draft, so you can switch at any point. Films you pick,
+grades, notes and threads all carry over, and what you said in the web helps
+choose the films you're dealt to grade.
+
+A pool you've kept has a web too: the **Related web**
+switch above the Rare gems one on the grading page. It
+opens on the pool's own films. What you add or rate there is saved to the pool
+straight away, and pulling threads or giving reasons steers its next recut.
 
 After any reaction you can leave a note on that film ("loved how lonely it was,
 not the jokes"). The page shows what it heard as more/less chips you can remove,
 and says so when it couldn't read one. Notes are saved with the pool in
 `notes.json`.
 
-All three run on feelings (`feelings.py`): 42 of them, such as lonely, deadpan
+The web runs on feelings (`feelings.py`): 42 of them, such as lonely, deadpan
 or slow dread, each with a hand-written list of words people use for it. A film
 is scored by how many of the popular reviews on its saved letterboxd page use
 them, plus its themes and similar films. `moodwork.py` turns taps, reactions
@@ -452,6 +460,7 @@ pipeline/
   profiles.py        CLI: profiles, pools, seeds, assignment
   intake.py          new-pool intake: films + words -> matches, criteria; drafts
   intake_page.py     the start-a-pool, new-profile and first-cut progress pages
+  web_page.py        the related web and the Wall, the other view of start-a-pool
   poolops.py         rename / order / archive / delete pools, film membership
   pools_page.py      the Pools page
   fetch.py parse.py resolve.py   letterboxd fetch / parse / title -> slug

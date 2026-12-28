@@ -7,6 +7,40 @@ import json
 # A circular arrow hooking left. Undo sits top right on every page.
 UNDO_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>')
 
+# An unfinished pool, saved as you go. Both views of /new use this; each page
+# supplies draftBody(), and reads the other's work back when it loads.
+DRAFT_JS = r"""let draftId = null, draftT, saving = Promise.resolve(), keeping = false;
+const bare = b => !b.seeds.length && !b.text && !Object.keys(b.verdicts).length && !(b.web && ((b.web.reacts || []).length || Object.keys(b.web.pulls || {}).length));
+const viewUrl = v => D.pool ? D.pool.url + (v === 'web' ? 'web' : '') : '/p/' + encodeURIComponent(D.profile) + '/new' + ((v === 'web' ? '?view=web' : '') + (draftId ? '&draft=' + draftId : '')).replace(/^&/, '?');
+function saveDraft(){
+  if(D.pool) return savePool();   // a kept pool has no draft: see web_page.py
+  if(keeping) return;
+  if(!draftId){
+    const b = draftBody(); if(bare(b)) return;
+    draftId = Array.from(crypto.getRandomValues(new Uint8Array(6)), x => x.toString(16).padStart(2, '0')).join('');
+    history.replaceState(null, '', viewUrl(b.view));
+  }
+  clearTimeout(draftT); draftT = setTimeout(saveNow, 500);
+}
+function saveNow(){
+  clearTimeout(draftT); const b = draftBody();
+  return saving = saving.then(() => post(API + '/drafts/' + draftId + (bare(b) ? '/delete' : ''), b));
+}
+async function flushDraft(){ if(D.pool) return flushPool(); clearTimeout(draftT); if(!draftId) return; if(keeping) return saving; await saveNow(); }
+// Switching view: save first, then the other page picks the draft up.
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-go]'); if(!b || b.classList.contains('on')) return;
+  e.stopPropagation(); if(await flushDraft() === false) return; location.href = viewUrl(b.dataset.go);
+});"""
+
+
+def view_switch(on, seed="Seed &amp; grade"):
+    return '<div class="vsw" role="group" aria-label="How to find films">%s</div>' % "".join(
+        '<button data-go="%s"%s aria-pressed="%s">%s</button>' % (k, ' class="on"' if k == on else "",
+                                                                 "true" if k == on else "false", label)
+        for k, label in (("seed", seed), ("web", "Related web")))
+
+
 HEAD = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -37,7 +71,9 @@ button,input,textarea{font:inherit;color:inherit}
 .mark{font:700 13px/1 var(--bill);letter-spacing:.32em;text-transform:uppercase;text-decoration:none}
 .back{font-size:13px;color:var(--mute);text-decoration:none}
 .back:hover{color:var(--ink)}
-.tr-r{display:flex;align-items:center;gap:16px}
+.vsw{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px}.vsw button{border:0;background:none;border-radius:999px;padding:9px 18px;font:600 12px/1 var(--bill);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);cursor:pointer}.vsw button:hover{color:var(--ink)}.vsw button.on{background:var(--fill2);color:var(--ink)}
+.top .vsw button{padding:8px 15px}
+.tr-r{margin-left:0;display:flex;align-items:center;gap:16px}
 .undoi{flex:none;width:36px;height:36px;display:grid;place-items:center;padding:0;background:none;border:1px solid var(--line);border-radius:50%;color:var(--ink);cursor:pointer;transition:border-color .15s,color .15s,opacity .15s}
 .undoi svg{width:17px;height:17px;transition:transform .25s}
 .undoi:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}.undoi:hover:not(:disabled) svg{transform:rotate(-40deg)}
@@ -251,13 +287,13 @@ $('#pname').focus();
 """
 
 START = HEAD + r"""<body>
-<div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button></span></div>
+<div class="top"><a class="mark" href="/">Cinescope</a>__SWITCH__<span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button></span></div>
 <main class="wide">
   <div id="pick">
     <div class="kick" id="kick"></div>
     <h1>Name a film you’d happily watch again tonight.</h1>
-    <p class="sub" id="tryl">Can’t think of one? <a class="linkish" href="try">Try three new ways to start</a></p>
     <p class="lede">Pick three. Cinescope deals you films like them right away; nothing to name or save yet.</p>
+    <button class="btn2" id="viaweb" data-go="web" style="margin-bottom:22px">Seed via related web</button>
     <div class="search">
       <input type="text" id="q" placeholder="Search a title, e.g. Hot Fuzz" autocomplete="off" spellcheck="false" aria-label="Search a film title">
       <div class="dd" id="dd" hidden></div>
@@ -308,7 +344,7 @@ const API = '/api/p/' + encodeURIComponent(D.profile);
 // exists once they've clicked; until then the server reads it from the words.
 const S = {stage: 'pick', seeds: [], sugg: null, removed: new Set(), picks: {}, seen: new Set(), passed: new Set(),
   nameTouched: false, verdicts: {}, order: [], queue: [], target: 12, pending: null, shownAt: 0, shown: null,
-  draft: null, wallAt: 0, fetching: 0, offline: false};
+  web: null, wallAt: 0, fetching: 0, offline: false};
 const ERA = [['any', 'Any era', null, null], ['pre70', 'Before 1970', null, 1969], ['7080', '70s\u201380s', 1970, 1989],
   ['9000', '90s\u201300s', 1990, 2009], ['10on', '2010 on', 2010, null]];
 const LEN = [['any', 'Any length', null], ['120', 'Under 2 hours', 120], ['90', 'Under 90 min', 90]];
@@ -534,7 +570,7 @@ async function refresh(){
   const r = await post(API + '/intake', {
     text: $('#want').value.trim(), seeds: S.seeds.map(f => f.slug), removed: [...S.removed], picks: S.picks, reel,
     exclude: reel ? [...S.passed, ...Object.keys(S.verdicts)] : [...S.seen, ...S.passed],
-    signals: S.order.map(s => [s, feeling(S.verdicts[s])])});
+    signals: S.order.map(s => [s, feeling(S.verdicts[s])]), feelings: told() ? S.web.beliefs : {}});
   if(my !== seq) return;
   if(r.error){ if(!S.sugg) S.sugg = {criteria: {}, why: {}, themes: [], avoid: [], films: []}; S.fetching = 0; note(r.error); drawWall(); drawReel(); return; }
   S.sugg = r; S.fetching = r.fetching || 0; S.offline = !!r.offline;
@@ -639,38 +675,37 @@ $('#name').addEventListener('keydown', e => { if(e.key === 'Enter') $('#go').cli
 $('#go').addEventListener('click', async () => {
   const title = $('#name').value.trim(), go = $('#go'), c = crit();
   if(!title || taken(title)){ $('#err').textContent = title ? 'There’s already a pool with that name.' : 'Give it a name.'; return $('#name').focus(); }
-  clearTimeout(saveT); S.kept = true;
+  keeping = true;
   go.disabled = true; go.innerHTML = '<span class="spin"></span>Cutting your reel';
-  await saving;
-  const r = await post(API + '/pools', {title, description: $('#want').value.trim(), draft: S.draft,
-    seeds: S.seeds.map(f => ({slug: f.slug, title: f.title, year: f.year})), criteria: c, lean: c.popularity_lean || 0,
+  await flushDraft();
+  const r = await post(API + '/pools', {title, description: $('#want').value.trim(), draft: draftId, notes: notes(), web: S.web,
+    seeds: S.seeds.map(f => ({slug: f.slug, title: f.title, year: f.year})), criteria: told() ? {...c, feelings: S.web.beliefs} : c, lean: c.popularity_lean || 0,
     verdicts: S.order.map(s => { const v = S.verdicts[s]; return {slug: s, title: v.title, src: v.src, ms: v.ms, ...doc(v.side, v.lv)}; })});
-  if(r.error){ S.kept = false; $('#err').textContent = r.error; go.disabled = false; go.innerHTML = 'Keep this pool &rarr;'; return; }
+  if(r.error){ keeping = false; $('#err').textContent = r.error; go.disabled = false; go.innerHTML = 'Keep this pool &rarr;'; return; }
   location.href = r.url;
 });
 
 // ---- draft: saved as you go, so leaving never loses it -----------------------------
-let saveT, saving = Promise.resolve();
-function save(){
-  if(S.kept || (!S.seeds.length && !S.draft)) return;
-  if(!S.draft){ S.draft = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join(''); history.replaceState(null, '', '?draft=' + S.draft); }
-  clearTimeout(saveT); saveT = setTimeout(saveNow, 500);
-}
-function saveNow(){
-  const body = {title: $('#name').value.trim() || (S.seeds[0] ? 'Like ' + S.seeds[0].title : ''), text: $('#want').value.trim(),
+__DRAFT_JS__
+const save = saveDraft;
+// What was said in the related web still counts here: its feelings help pick
+// the films, and both go with the pool.
+function told(){ const w = S.web; return !!(w && w.beliefs && (Object.keys(w.pulls || {}).length || (w.reacts || []).some(r => r.note || (r.why || []).length))); }
+const notes = () => ((S.web && S.web.reacts) || []).filter(r => r.note && (has(r.slug) || S.verdicts[r.slug] || S.passed.has(r.slug))).map(({slug, title, kind, note, why, drop}) => ({slug, title, kind, note, why, drop: drop || []}));
+function draftBody(){
+  return {title: $('#name').value.trim() || (S.seeds[0] ? 'Like ' + S.seeds[0].title : $('#want').value.trim().slice(0, 40)), named: S.nameTouched, text: $('#want').value.trim(), view: 'seed',
     seeds: S.seeds.map(({slug, title, year, poster, dirs}) => ({slug, title, year, poster, dirs})), picks: S.picks,
-    removed: [...S.removed], passed: [...S.passed], stage: S.stage, verdicts: Object.fromEntries(S.order.map(s => [s, S.verdicts[s]]))};
-  saving = saving.then(() => post(API + '/drafts/' + S.draft + (S.seeds.length ? '' : '/delete'), body));
+    removed: [...S.removed], passed: [...S.passed], stage: S.stage, verdicts: Object.fromEntries(S.order.map(s => [s, S.verdicts[s]])), web: S.web};
 }
 (function setup(){
   $('#kick').textContent = 'New pool · ' + D.profile;
   $('#back').href = D.back; if(D.back === '/') $('#back').hidden = true;
   const d = D.draft;
   if(d){
-    S.draft = d.id; S.seeds = d.seeds || []; S.picks = d.picks || {}; S.removed = new Set(d.removed || []); S.passed = new Set(d.passed || []);
+    draftId = d.id; S.web = d.web || null; S.seeds = d.seeds || []; S.picks = d.picks || {}; S.removed = new Set(d.removed || []); S.passed = new Set(d.passed || []);
     S.verdicts = d.verdicts || {}; S.order = Object.keys(S.verdicts); S.target = Math.max(12, Math.ceil((S.order.length + 1) / 12) * 12);
     $('#want').value = d.text || ''; if(d.text || Object.keys(S.picks).length) $('#mood').open = true;
-    if(d.title){ $('#name').value = d.title; S.nameTouched = true; }
+    if(d.title){ $('#name').value = freeName(d.title); S.nameTouched = d.named !== false; }
   }
   drawPicks(); drawSeeds(); drawWall();
   if(d && d.stage === 'reel' && S.seeds.length) show('reel');
@@ -745,7 +780,7 @@ def new_profile(scales):
 
 
 def start(profile, titles, back, scale, starters, draft=None):
-    return START.replace("__UNDO__", UNDO_ICON).replace("__TITLE__", "New pool").replace("__DATA__", _data({
+    return START.replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", view_switch("seed")).replace("__DRAFT_JS__", DRAFT_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
         "profile": profile, "titles": titles, "back": back, "scale": scale,
         "starters": starters, "draft": draft}))
 

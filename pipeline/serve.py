@@ -11,6 +11,8 @@ Routes:
   /posters/<slug>.jpg            -> shared poster cache
   /new                           -> intake form: a new profile (then its first pool)
   /p/<profile>/new               -> start a pool: pick films, grade a mini-reel, keep it
+  /p/<profile>/new[?view=web]    -> start a pool: seed & grade, or the related web
+  /p/<profile>/<pool>/web        -> a kept pool's related web
   /p/<profile>/pools             -> every pool: rename, order, archive, delete
   /api/films?q=                  local title search (intake form)
   /api/resolve                   POST {q: "Title 1999"} -> look it up on letterboxd
@@ -354,18 +356,18 @@ def intake_html(profile=None, draft=None):
         starters=intake.starters(), draft=intake.load_draft(profile, draft) if draft else None)
 
 
-def try_html(profile, which=None):
+def web_html(profile, draft=None, pool=None):
     import intake
-    import lab_pages
-    import moodwork
-    if which is None:
-        return lab_pages.hub(profile)
+    import poolops
+    import web_page
     hit = common.scale(common.config(profile=profile))["hit_min"]
-    have = films()
+    have, names = films(), common.pools(profile)
+    built = [n for n in names if os.path.exists(common.paths(profile, n).dailies)]
     known = [intake.film_card(have[s["slug"]]) for s in intake.starters() if s["slug"] in have]
-    return lab_pages.way(profile, which,
-                         [common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
-                         hit, min(5, hit + 1), [[t, w] for t, w in moodwork.SCENES], known[:12])
+    return web_page.page(profile, [common.pool_title(e, n) for n, e in common.load_profile(profile)["pools"].items()],
+                         hit, min(5, hit + 1), known[:12], draft=intake.load_draft(profile, draft) if draft else None,
+                         back=("/p/%s/%s/" % (profile, pool or built[0])) if pool or built else "/",
+                         pool=poolops.web(profile, pool, have) if pool else None)
 
 
 def pools_html(profile):
@@ -466,18 +468,20 @@ class Handler(BaseHTTPRequestHandler):
             have = catalogue()
             return self._json(200, (intake.search(have, q) + intake.search_starters(q, have))[:8])
 
-        if len(parts) == 4 and parts[0] == "p" and parts[2] == "try" and valid_profile(parts[1]) \
-                and parts[3] in ("call", "duel", "web"):
-            return self._html(try_html(parts[1], parts[3]))
+        if len(parts) in (3, 4) and parts[0] == "p" and parts[2] == "try" and valid_profile(parts[1]):
+            return self._redirect("/p/%s/new?view=web" % parts[1])   # where the web used to live
+
+        if len(parts) == 4 and parts[0] == "p" and parts[3] == "web" and valid_profile(parts[1]) \
+                and valid_pool(parts[1], parts[2]):
+            return self._html(web_html(parts[1], pool=parts[2]))
 
         if parts[0] == "p" and len(parts) in (2, 3):
             if not valid_profile(parts[1]):
                 return self.send_error(404, "no such profile")
             if len(parts) == 3 and parts[2] == "new":
-                did = (urllib.parse.parse_qs(parsed.query).get("draft") or [None])[0]
-                return self._html(intake_html(parts[1], did))
-            if len(parts) == 3 and parts[2] == "try":
-                return self._html(try_html(parts[1]))
+                qs = urllib.parse.parse_qs(parsed.query)
+                did, view = (qs.get("draft") or [None])[0], (qs.get("view") or [None])[0]
+                return self._html((web_html if view == "web" else intake_html)(parts[1], did))
             if len(parts) == 3 and parts[2] == "pools":
                 return self._html(pools_html(parts[1]))
             if len(parts) == 3:
@@ -602,7 +606,8 @@ class Handler(BaseHTTPRequestHandler):
                                  str(body.get("text") or "")[:2000], seeds,
                                  extra=dict(_resolved), removed=strs("removed", 80),
                                  picks=picks, exclude=exclude,
-                                 signals=signals)
+                                 signals=signals,
+                                 feelings=intake.clean_criteria({"feelings": body.get("feelings")}).get("feelings"))
             out["fetching"] = fetching
             out["offline"] = any(time.time() - _expand_failed.get(s, 0) < 60 for s in seeds)
             prefetch_posters([f["slug"] for f in out["films"]])
@@ -638,6 +643,9 @@ class Handler(BaseHTTPRequestHandler):
             if err:
                 return self._json(400, {"error": err})
             intake.save_notes(profile, name, body.get("notes"))
+            if isinstance(body.get("web"), dict):   # so its web reopens where you left it
+                import poolops
+                poolops.save_web(profile, name, body["web"])
             judged = {s: r for s, r in common.read_db_grades(profile).items() if common.verdict(r)}
             for v in (body.get("verdicts") or [])[:200]:
                 if isinstance(v, dict) and re.match(r"^[a-z0-9-]+$", str(v.get("slug") or "")):
@@ -658,6 +666,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if len(parts) in (5, 6) and parts[3] == "pools" and valid_pool(profile, parts[4]):
             import poolops
+            if len(parts) == 6 and parts[5] == "web":
+                body = self._body()
+                if not isinstance(body, dict) or not isinstance(body.get("state"), dict):
+                    return self._json(400, {"error": "bad json"})
+                poolops.save_web(profile, parts[4], body["state"],
+                                 **({"feelings": body["feelings"]} if "feelings" in body else {}))
+                return self._json(200, {"ok": True})
             if len(parts) == 6:
                 if parts[5] != "delete":
                     return self.send_error(404, "not found")
@@ -696,7 +711,7 @@ class Handler(BaseHTTPRequestHandler):
             if body is None:
                 return self._json(400, {"error": "bad json"})
             intake.save_draft(profile, parts[4], {k: body.get(k) for k in (
-                "title", "text", "seeds", "picks", "removed", "passed", "verdicts", "stage")})
+                "title", "named", "text", "seeds", "picks", "removed", "passed", "verdicts", "stage", "view", "web")})
             return self._json(200, {"ok": True})
 
         if len(parts) == 5 and parts[3] == "films":

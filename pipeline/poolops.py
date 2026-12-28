@@ -71,7 +71,7 @@ def overview(profile, films):
             "posters": art,
         })
     dr = [{"id": d["id"], "title": d.get("title") or "Untitled", "ts": d.get("ts"),
-           "films": len(d.get("seeds") or []), "graded": len(d.get("verdicts") or {}),
+           "view": d.get("view"), "films": len(d.get("seeds") or []), "graded": len(d.get("verdicts") or {}),
            "posters": [s.get("poster") for s in d.get("seeds") or [] if s.get("poster")][:4]}
           for d in intake.drafts(profile)]
     return {"pools": out, "drafts": dr}
@@ -195,3 +195,75 @@ def set_film_pool(profile, slug, title, pool, on, films):
     conn.commit()
     conn.close()
     return None
+
+
+# ---- a kept pool's related web ----------------------------------------------------
+
+def _web_path(profile, name):
+    return os.path.join(common.paths(profile, name).pool_dir, "web.json")
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def web(profile, name, films):
+    """What /p/<profile>/<pool>/web opens on: the pool's films with their
+    verdicts, oldest first, and what was said there last time."""
+    prof, rows = common.load_profile(profile), common.read_db_grades(profile)
+    entry = prof["pools"].get(name) or {}
+    asg = pools.assign(profile, rows, films)
+    hand = {s for s, _ in common.read_seeds(common.paths(profile, name).seeds, hand_only=True)}
+    out = []
+    for s in set(asg) | set(asg.also) | hand:
+        v = common.verdict(rows[s]) if s in rows else None
+        if name not in pools.pools_of(asg, s) and s not in hand:
+            continue
+        if not v and s not in hand and name not in asg.also.get(s, ()):
+            continue
+        kind, val = v[:2] if v else (None, None)
+        out.append({"slug": s, "title": (films.get(s) or {}).get("title") or (rows.get(s) or {}).get("title") or s,
+                    "ts": (rows.get(s) or {}).get("ts") or 0, "hand": s in hand,
+                    "v": None if not v else {"side": "L", "lv": "nv"} if kind == "never"
+                    else {"side": "L" if kind == "interest" else "R", "lv": int(val)}})
+    out.sort(key=lambda f: (f["ts"], f["slug"]))
+    return {"name": name, "title": common.pool_title(entry, name), "url": "/p/%s/%s/" % (profile, name),
+            "picks": (entry.get("settings") or {}).get("criteria") or {}, "films": out,
+            "state": (_read_json(_web_path(profile, name)) or {}).get("state") or {}}
+
+
+def save_web(profile, name, state, **kw):
+    """Keep what was said in a pool's web. `feelings` steer its next recut;
+    None puts back whatever the pool had before the web was used."""
+    import intake
+    old = _read_json(_web_path(profile, name)) or {}
+    prof = common.load_profile(profile)
+    settings = prof["pools"][name].setdefault("settings", {}) if prof["pools"].get(name) else {}
+    crit = settings.get("criteria") or {}
+    base = old["base"] if "base" in old else crit.get("feelings")
+    lst = lambda k: [x for x in state.get(k) or [] if isinstance(x, str)][:600] if isinstance(state.get(k), list) else []
+    reacts = [r for r in state.get("reacts") or [] if isinstance(r, dict)][:300] if isinstance(state.get("reacts"), list) else []
+    data = {"base": base, "state": {"text": str(state.get("text") or "")[:500], "exclude": lst("exclude"), "out": lst("out"),
+                                    "pulls": state.get("pulls") if isinstance(state.get("pulls"), dict) else {}, "reacts": reacts}}
+    path = _web_path(profile, name)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+    if "feelings" not in kw:
+        return
+    intake.save_notes(profile, name, [r for r in reacts if r.get("note")])
+    f = kw["feelings"]
+    new = intake.clean_criteria({"feelings": f if isinstance(f, dict) else base or {}}).get("feelings")
+    if new != crit.get("feelings"):
+        crit = {k: v for k, v in crit.items() if k != "feelings"}
+        if new:
+            crit["feelings"] = new
+        if crit:
+            settings["criteria"] = crit
+        else:
+            settings.pop("criteria", None)
+        common.save_profile(prof, profile)

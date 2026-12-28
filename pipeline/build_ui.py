@@ -358,7 +358,7 @@ main{padding:0 max(16px,3vw) 80px}
 .focus{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(20px,4vw,52px);align-items:start;background:var(--bg)}
 .focus .ps{border-radius:6px;width:100%;max-width:400px;justify-self:end}
 .focus .ps img{transition:none}
-.fhd{display:flow-root}.tools{float:right;display:grid;justify-items:end;gap:8px;margin:0 0 12px 24px}
+.fhd{display:flow-root}.tools{float:right;position:relative;z-index:1;display:grid;justify-items:end;gap:8px;margin:0 0 12px 24px}
 .cut{display:inline-flex;border:1px solid var(--line);border-radius:18px;padding:2px;overflow:visible}
 .cut button{padding:6px 13px;border-radius:16px;font:600 12px/1.2 var(--bill);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
 .cut button:hover{color:var(--ink)}.cut button.on{background:var(--acc-soft);color:var(--acc)}
@@ -1016,7 +1016,8 @@ function armFor(f){
 }
 function cutSwitch(){
   const row = (c, on, opts) => `<span class="cut" role="group" aria-label="${opts[0][2]}">${opts.map(([v, l, t]) => `<button data-a="cut" data-c="${c}" data-v="${v}" class="${+on === v ? 'on' : ''}" aria-pressed="${+on === v}" title="${t}">${l}</button>`).join('')}</span>`;
-  return (DATA.gem_max ? row('gems', S.gems, [[1, 'Rare gems', `Only films rated by fewer than ${DATA.gem_max.toLocaleString()} people (G)`], [0, 'Any / all', 'Big films and small ones (G)']]) : '')
+  const web = LOCAL ? `<span class="cut" role="group" aria-label="View"><button data-a="web" id="b-web" aria-pressed="false" title="Find films through what this pool feels like">Related web</button><button class="on" aria-pressed="true" title="You’re here">Grade</button></span>` : '';
+  return web + (DATA.gem_max ? row('gems', S.gems, [[1, 'Rare gems', `Only films rated by fewer than ${DATA.gem_max.toLocaleString()} people (G)`], [0, 'Any / all', 'Big films and small ones (G)']]) : '')
     + (DATA.old_before ? row('old', S.old, [[1, 'Nothing new', `Only films released before ${DATA.old_before} (N)`], [0, 'Any / all', 'Films from any year (N)']]) : '');
 }
 function keepCuts(){ try{ localStorage.setItem('cinescope-cuts:' + DATA.profile, JSON.stringify({gems: S.gems, old: S.old})); }catch(e){} }
@@ -1314,7 +1315,7 @@ function go(url){ document.body.style.transition = 'opacity .15s'; document.body
 
 let popKind = null;
 async function openPop(kind){
-  const btn = {pool: '#b-pool', genre: '#b-genre', prof: '#b-prof'}[kind], r = $(btn).getBoundingClientRect(), pop = $('#pop');
+  const btn = {pool: '#b-pool', web: '#b-web', genre: '#b-genre', prof: '#b-prof'}[kind], r = $(btn).getBoundingClientRect(), pop = $('#pop');
   let h = '';
   if(kind === 'pool'){
     await profiles();
@@ -1323,6 +1324,9 @@ async function openPop(kind){
     h = `<h6>Pools for ${esc(DATA.profile)}</h6>` + opts.map(p => `<button class="opt ${p.name === DATA.pool ? 'on' : ''}" data-a="pool" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${p.name === 'mix' ? 'Mix' : esc(p.title || p.name)}</b><em>${esc(p.description || '')}</em></span></button>`).join('')
       + `<a class="opt new" href="/p/${encodeURIComponent(DATA.profile)}/new"><span class="dot plus">+</span><span class="l"><b>New pool</b><em>Pick three films, see matches right away</em></span></a>`
       + `<a class="opt new" href="${POOLS_URL}"><span class="dot"></span><span class="l"><b>Manage pools</b><em>Rename, reorder, archive</em></span></a>`;
+  } else if(kind === 'web'){
+    await profiles();
+    h = `<h6>Open the web for</h6>` + livePools().map(p => `<button class="opt" data-a="web" data-p="${esc(p.name)}"><span class="dot"></span><span class="l"><b>${esc(p.title || p.name)}</b><em>${esc(p.description || '')}</em></span></button>`).join('');
   } else if(kind === 'genre'){
     const gc = {}; FILMS.filter(f => inCut(f) || done(st(f.slug))).forEach(f => f.genres.forEach(g => gc[g] = (gc[g] || 0) + 1));
     h = `<h6>Filter this reel</h6><button class="opt ${S.genres.size ? '' : 'on'}" data-a="allgenre"><span class="tick"></span><span class="l"><b>All genres</b></span></button>`
@@ -1491,6 +1495,7 @@ function act(a, el){
     case 'lsel': S.sel = S.sel === s ? null : s; S.wl = null; renderMain(false); break;
     case 'promote': case 'demote': S.sel = s; listNudge(a === 'promote' ? 1 : -1); break;
     case 'watched': { const i = +el.dataset.i; setGrade(s, gradeFor('seen', i), {src: S.tab === 'short' && !shortlist().includes(f) ? 'pick' : 'list'}); S.wl = null; renderHeader(); renderMain(false); toast(`${f.title} · ${label('seen', i)}`, true); break; }
+    case 'web': { const p = el.dataset.p || (IS_MIX ? null : DATA.pool); if(p){ closePop(); go(poolUrl(DATA.profile, p) + 'web'); } else openPop('web'); break; }
     case 'pool': closePop(); if(el.dataset.p !== DATA.pool) go(poolUrl(DATA.profile, el.dataset.p)); break;
     case 'prof': closePop(); if(el.dataset.p !== DATA.profile) go(poolUrl(el.dataset.p)); break;
     case 'genre': { const g = el.dataset.g; S.genres.has(g) ? S.genres.delete(g) : S.genres.add(g); renderHeader(); renderMain(); openPop('genre'); break; }
