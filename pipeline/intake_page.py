@@ -624,6 +624,8 @@ function undo(){
 }
 document.addEventListener('keydown', e => {
   if(S.stage !== 'reel' || e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input,textarea')) return;
+  // One press, one step: a held key must not answer twice.
+  if(e.repeat && (e.key.startsWith('Arrow') || e.key === ' ' || e.key === 'Enter')){ e.preventDefault(); return; }
   if(e.key.startsWith('Arrow')){ e.preventDefault(); key(e.key); }
   else if(e.key === 'Enter' && $('#again') && !e.target.closest('button,a')){ e.preventDefault(); again(); }
   else if(e.key === ' ' && !e.target.closest('button')){ e.preventDefault(); later(); }

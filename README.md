@@ -229,8 +229,10 @@ seed in three presses.
 | ↑ ↓ | nudge the last verdict a rung |
 | Space | "maybe later": unseen, one rung under a hit. Not a yes or a no; it trains lightly |
 | Tab | skip for now |
-| Z / Backspace | undo, same as the circular arrow at the top right. It goes back up to 30 steps and survives a reload |
+| Z / Backspace | undo, same as the circular arrow beside the film's title. It goes back up to 30 steps and survives a reload |
 | Esc | cancel a half-made verdict |
+| G | rare gems only / any and all |
+| N | nothing new (before 2003) / any and all |
 | R | live re-rank on / off |
 | ⌘K | jump to any pool, genre, profile, tab or film |
 | ? | every key, and the tour |
@@ -355,8 +357,20 @@ Corrections, all in settings:
   well-regarded. `max_directors` can drop anthologies.
 - **`popularity_lean`.** 0 is neutral; above 0 lifts lesser-known films,
   below 0 favours well-known ones.
+- **`gem_max_rating_count`, `old_before_year`.** What the **Rare gems** and
+  **Nothing new** switches on the grading page let through: films rated by
+  fewer people than this, and films released before this year.
+  `filter_reserve` is how many extra films each reel carries for each; they
+  stay out of sight under **Any / all**.
 - **`seed_obscurity_bonus`.** 0 is neutral; above 0 makes lesser-known
   seeds pull harder.
+
+## Tests
+
+`./test.sh` drives the real pages in headless Chrome: two-key grading, undo,
+the filters, The Web and the Wall, starting and keeping a pool. It builds its
+own invented films in a temp folder, so it never reads your profiles and never
+goes online. It needs Node 22+ and Chrome.
 
 ## Measuring it
 

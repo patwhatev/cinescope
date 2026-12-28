@@ -27,7 +27,7 @@ ITER = os.environ.get("ITER", "")
 MODE = os.environ.get("MODE", "local")
 
 
-def card(f, pool, poster_dir, triage=False):
+def card(f, pool, poster_dir, triage=False, reserve=False):
     c = f["channels"]
     # Locally, serve.py fetches an uncached poster on request, so a known
     # image URL is enough; a static build can only point at files on disk.
@@ -46,7 +46,7 @@ def card(f, pool, poster_dir, triage=False):
         "synopsis": f.get("synopsis") or "",
         "runtime": f.get("runtime"),
         "poster": (prefix + "%s.jpg" % f["slug"]) if has_poster else None,
-        "triage": triage,
+        "triage": triage, "reserve": reserve,
         "explore": bool(f.get("explore")),
     }
 
@@ -71,15 +71,28 @@ def pool_cards(P, recs, rows, assignment, poster_dir, top, with_triage=True):
             f = byslug.get(slug) or (unscored(recs[slug]) if slug in recs else None)
             if f:
                 triage.append(f)
+    # "Rare gems" and "Nothing new" would run dry on the reel alone, so the
+    # next-best films that fit them ride along, shown only when one is on.
+    have = {f["slug"] for f in selected + triage}
+    few, before = cfg.get("gem_max_rating_count") or 0, cfg.get("old_before_year") or 0
+    rare = lambda f: 0 < (f.get("rating_count") or 0) < few
+    old = lambda f: 0 < int(f.get("year") or 0) < before
+    judged = {s for s, r in rows.items() if common.verdict(r)}   # scores can predate these
+    spare = [f for f in S["films"] if f["slug"] not in judged and f["slug"] not in have]
+    n = cfg.get("filter_reserve", 0)
+    extra = {f["slug"] for fits in (rare, old, lambda f: rare(f) and old(f))
+             for f in [f for f in spare if fits(f)][:n]}
+    reserve = [f for f in spare if f["slug"] in extra]
     # Every card gets its poster: the reel shifts between recuts (wildcards,
     # films pulled up by grading), so don't rely on the recut's fetch step.
     # POSTERS=0 skips the network (offline builds).
     if os.environ.get("POSTERS") != "0":
-        got, _, miss = fetch_posters.ensure([f["slug"] for f in selected + triage], recs)
+        got, _, miss = fetch_posters.ensure([f["slug"] for f in selected + triage + reserve], recs)
         if got or miss:
             print("%s: posters %d downloaded, %d unavailable" % (P.pool, got, miss))
     out = [card(f, P.pool, poster_dir) for f in selected]
     out += [card(f, P.pool, poster_dir, triage=True) for f in triage]
+    out += [card(f, P.pool, poster_dir, reserve=True) for f in reserve]
     return S, out
 
 
@@ -145,7 +158,8 @@ def main():
         "stats": stats, "weights": weights, "films": films, "people": people,
         "scale": {k: sc[k] for k in ("hit_min", "miss_max", "dislike_max", "seed_tiers",
                                      "rating_tips", "interest_tips", "description")},
-        "mode": MODE,
+        "mode": MODE, "gem_max": cfg.get("gem_max_rating_count") or 0,
+        "old_before": cfg.get("old_before_year") or 0,
         # Verdicts newer than this count toward "since the last cut" on the
         # Recut button.
         "built_at": int(os.environ.get("BUILT_AT") or time.time() * 1000),
@@ -343,15 +357,11 @@ main{padding:0 max(16px,3vw) 80px}
 .stage{position:relative;padding-top:clamp(18px,2.5vw,32px)}
 .focus{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(20px,4vw,52px);align-items:start;background:var(--bg)}
 .focus .ps{border-radius:6px;width:100%;max-width:400px;justify-self:end}
-.ghost{position:absolute;left:0;right:0;pointer-events:none;z-index:3}
-.ex-l{animation:exl .3s var(--ease) forwards}.ex-r{animation:exr .3s var(--ease) forwards}
-.ex-u{animation:exu .3s var(--ease) forwards}.ex-d{animation:exd .3s var(--ease) forwards}
-@keyframes exl{to{opacity:0;transform:translateX(-70px) rotate(-1.5deg)}}
-@keyframes exr{to{opacity:0;transform:translateX(70px) rotate(1.5deg)}}
-@keyframes exu{to{opacity:0;transform:translateY(-50px)}}
-@keyframes exd{to{opacity:0;transform:translateY(50px)}}
-.fresh{animation:fin .32s var(--ease) both}
-@keyframes fin{from{opacity:0;transform:scale(.985)}}
+.focus .ps img{transition:none}
+.fhd{display:flow-root}.tools{float:right;display:grid;justify-items:end;gap:8px;margin:0 0 12px 24px}
+.cut{display:inline-flex;border:1px solid var(--line);border-radius:18px;padding:2px;overflow:visible}
+.cut button{padding:6px 13px;border-radius:16px;font:600 12px/1.2 var(--bill);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.cut button:hover{color:var(--ink)}.cut button.on{background:var(--acc-soft);color:var(--acc)}
 .stamp{position:absolute;left:12px;bottom:12px;z-index:2;background:var(--ink);color:var(--bg);font-weight:700;font-size:15px;padding:8px 12px;border-radius:4px}
 .stamp.pos{background:var(--acc);color:var(--on-acc)}
 .side{display:grid;gap:14px;align-content:start}
@@ -534,7 +544,7 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
 .cp .off{border:1px dashed #262523;background:transparent}
 .cp .off b{font-family:var(--bill);letter-spacing:.1em;font-size:12px}
 
-/* the verdict lands like a stamped slate */
+/* the tour's practice card stamps your verdict */
 .stamp{background:transparent;color:var(--ink);border:3px solid currentColor;border-radius:2px;font:700 17px/1 var(--bill);
   text-transform:uppercase;letter-spacing:.16em;padding:9px 12px;transform:rotate(-6deg);left:16px;bottom:18px;
   background:rgb(5 5 5/.75);animation:slam .26s cubic-bezier(.3,1.6,.5,1) both}
@@ -767,7 +777,6 @@ h1.t{font:900 clamp(30px,4.4vw,58px)/1.02 var(--title);letter-spacing:.02em;text
     <button class="ghostbtn" id="b-help" title="Keys (?)"><span class="kbd">?</span></button>
     <button class="recut" id="b-recut" hidden></button>
     <button class="avatar" id="b-prof" aria-label="Switch profile"></button>
-    <button class="undoi" id="b-undo" data-a="undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
   </div>
   <div class="rc" id="rc"><div><div class="in" id="rc-in"></div></div></div>
   <nav class="tabs" id="tabs"></nav>
@@ -855,14 +864,20 @@ const done = g => (g.status === 'seen' && !!g.rating) || (g.status === 'unseen' 
 const bucketOf = g => BUCKETS.find(b => b.test(g));
 
 const S = {
-  tab: 'grade', genres: new Set(), order: FILMS.map(f => f.slug),
+  tab: 'grade', gems: false, old: false, skipped: new Set(), genres: new Set(), order: FILMS.map(f => f.slug),
   pending: null, pendingFor: null, last: null, echo: '', moved: new Set(), sel: null, wl: null,
   recut: null, history: [], times: [], lastWrite: 0, inflight: 0, profiles: null,
   shownFor: null, shownAt: 0, rerank: true, tour: null,
 };
 try{ S.rerank = localStorage.getItem('cinescope-rerank') !== '0'; }catch(e){}
+try{ const c = JSON.parse(localStorage.getItem('cinescope-cuts:' + DATA.profile)) || {}; S.gems = !!DATA.gem_max && !!c.gems; S.old = !!DATA.old_before && !!c.old; }catch(e){}
 const inGenre = f => !S.genres.size || f.genres.some(g => S.genres.has(g));
-const queue = () => S.order.map(s => BY[s]).filter(f => inGenre(f) && !done(st(f.slug)));
+// Rare gems: only films few people have rated. Nothing new: only older ones.
+// The reserve is extra stock for both.
+const isGem = f => f.count > 0 && f.count < DATA.gem_max;
+const isOld = f => +f.year > 0 && +f.year < DATA.old_before;
+const inCut = f => (!S.gems || isGem(f)) && (!S.old || isOld(f)) && (S.gems || S.old || !f.reserve);
+const queue = () => S.order.map(s => BY[s]).filter(f => inGenre(f) && inCut(f) && !done(st(f.slug)));
 const graded = () => FILMS.filter(f => done(st(f.slug)));
 // Watchlist: unseen films you mean to watch, most wanted first.
 // Shortlist: unseen films you flagged as a likely fit, best model match first.
@@ -872,7 +887,7 @@ const shortlist = () => FILMS.filter(f => { const g = st(f.slug); return g.statu
 // Model picks: the model's own best guesses you haven't graded -- shown under
 // the shortlist so discovery doesn't wait on the grading queue. Not yours
 // until you press something.
-const picks = () => FILMS.filter(f => inGenre(f) && !f.triage && !f.explore && f.score != null && !done(st(f.slug)))
+const picks = () => FILMS.filter(f => inGenre(f) && inCut(f) && !f.triage && !f.explore && f.score != null && !done(st(f.slug)))
   .sort((a, b) => b.score - a.score).slice(0, 12);
 const since = () => Object.values(grades).filter(g => g.ts && g.ts > DATA.built_at).length;
 
@@ -925,10 +940,12 @@ function compass(P = S.pending, attr = 'data-k'){
     ${k('d', 'ArrowDown', label(side, L.ArrowDown), '↓', 0)}</div>`;
 }
 // Undo names the film it will change, so it's never a guess.
-function paintUndo(){
-  const h = S.history[S.history.length - 1], b = $('#b-undo'), t = h ? `Undo ${BY[h.slug].title} (Z)` : 'Nothing to undo';
-  b.disabled = !h; b.title = t; b.setAttribute('aria-label', t);
+const UNDO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
+function undoBtn(){
+  const h = S.history[S.history.length - 1], t = h ? `Undo ${esc(BY[h.slug].title)} (Z)` : 'Nothing to undo';
+  return `<button class="undoi" id="b-undo" data-a="undo" title="${t}" aria-label="${t}" ${h ? '' : 'disabled'}>${UNDO_ICON}</button>`;
 }
+function paintUndo(){ const b = $('#b-undo'); if(b) b.outerHTML = undoBtn(); }
 function lastVerdict(){
   const L = S.last;
   if(!L || !BY[L.slug]) return `<p class="echo" id="last" style="margin-top:12px">Your last verdict shows here. ↑ ↓ nudge it a rung without lifting your fingers.</p>`;
@@ -973,7 +990,7 @@ function renderHeader(){
   }
   rc.title = `${since()} new verdicts since this reel was cut. Recut retunes the weights, promotes seeds, re-crawls and rebuilds.`;
   const tabs = [['grade', 'Grade', queue().length], ['short', 'Shortlist', shortlist().length], ['watch', 'Watchlist', watch().length],
-    ['sort', 'Sort', graded().length], ['reel', 'Reel', FILMS.filter(f => inGenre(f) && !f.triage).length]];
+    ['sort', 'Sort', graded().length], ['reel', 'Reel', FILMS.filter(f => inGenre(f) && inCut(f) && !f.triage).length]];
   $('#tabs').innerHTML = tabs.map(([k, l, c]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}<span>${c}</span></button>`).join('') + `<span class="bar" id="tabbar"></span>`;
   requestAnimationFrame(placeBar);
   $('#chips').innerHTML = [...S.genres].map(g => `<button class="chip" data-a="ungenre" data-g="${esc(g)}">${esc(g)}</button>`).join('');
@@ -997,6 +1014,27 @@ function armFor(f){
   const g = st(f.slug);
   S.pending = g.status === 'seen' ? 'R' : g.status === 'unseen' ? 'L' : null;
 }
+function cutSwitch(){
+  const row = (c, on, opts) => `<span class="cut" role="group" aria-label="${opts[0][2]}">${opts.map(([v, l, t]) => `<button data-a="cut" data-c="${c}" data-v="${v}" class="${+on === v ? 'on' : ''}" aria-pressed="${+on === v}" title="${t}">${l}</button>`).join('')}</span>`;
+  return (DATA.gem_max ? row('gems', S.gems, [[1, 'Rare gems', `Only films rated by fewer than ${DATA.gem_max.toLocaleString()} people (G)`], [0, 'Any / all', 'Big films and small ones (G)']]) : '')
+    + (DATA.old_before ? row('old', S.old, [[1, 'Nothing new', `Only films released before ${DATA.old_before} (N)`], [0, 'Any / all', 'Films from any year (N)']]) : '');
+}
+function keepCuts(){ try{ localStorage.setItem('cinescope-cuts:' + DATA.profile, JSON.stringify({gems: S.gems, old: S.old})); }catch(e){} }
+// A switch deals the row again from the best match down. Skipped films wait at the end.
+function setCut(c, on){
+  if(on === S[c] || !(c === 'gems' ? DATA.gem_max : DATA.old_before)) return;
+  S[c] = on; keepCuts();
+  S.order = FILMS.map(f => f.slug).filter(s => !S.skipped.has(s)).concat([...S.skipped]);
+  S.pending = null; S.pendingFor = null; S.echo = ''; S.moved = new Set(); renderHeader(); renderMain(false);
+}
+// Going to one film by name, or getting it back, moves any switch hiding it.
+function showIn(f){
+  if(inCut(f)) return;
+  if(!isGem(f)) S.gems = false;
+  if(!isOld(f)) S.old = false;
+  if(!inCut(f)) S[isGem(f) ? 'gems' : 'old'] = true;
+  keepCuts();
+}
 function focusCard(f, q){
   armFor(f);
   if(S.shownFor !== f.slug){ S.shownFor = f.slug; S.shownAt = Date.now(); }
@@ -1006,9 +1044,10 @@ function focusCard(f, q){
   if(f.triage) notes.push('from an earlier reel');
   if(g.grade && !g.status) notes.push(`earlier ${'★'.repeat(g.grade)}, before seen / unseen`);
   return `<section class="focus" id="focus">
-    <div style="position:relative">${poster(f, 'fetchpriority="high"')}<div id="stampslot"></div></div>
+    <div style="position:relative">${poster(f, 'fetchpriority="high"')}</div>
     <div class="side">
-      <div>
+      <div class="fhd">
+        <div class="tools">${cutSwitch()}${undoBtn()}</div>
         <p class="kick"><b>${q.length} to grade</b>${f.score != null && !f.explore ? `<span>match ${f.score.toFixed(1)}</span>` : ''}${notes.map(n => `<span>${n}</span>`).join('')}</p>
         <h1 class="t">${esc(f.title)}</h1>
         <p class="meta">${metaLine(f)}</p>
@@ -1024,8 +1063,10 @@ function stripHtml(q){
 function viewGrade(){
   const q = queue();
   if(!FILMS.length) return `<div class="empty"><b>No films in this reel.</b>Run the pipeline for this pool first.</div>`;
+  if(!q.length && (S.gems || S.old)) return `<div class="empty"><b>None of these left.</b>You’ve graded every ${S.gems ? 'little-seen ' : ''}film${S.old ? ' from before ' + DATA.old_before : ''}${S.genres.size ? ' in these genres' : ' in this reel'}. Recut for more, or switch back to everything.
+    <div class="row">${cutSwitch()}${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}${undoBtn()}</div></div>`;
   if(!q.length) return `<div class="empty"><b>Reel graded.</b>Every film${S.genres.size ? ' in these genres' : ''} has a verdict. Sort the groups if you like, then recut for a fresh reel.
-    <div class="row"><button class="pill" data-tab="sort">Sort verdicts</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}</div></div>`;
+    <div class="row">${cutSwitch()}<button class="pill" data-tab="sort">Sort verdicts</button>${LOCAL ? '<button class="pill" data-a="recut">Recut now</button>' : ''}${undoBtn()}</div></div>`;
   return `${hud()}<div class="stage" id="stage">${focusCard(q[0], q)}</div><div class="strip" id="strip" aria-label="Up next">${stripHtml(q)}</div>`;
 }
 function verdictTag(f){
@@ -1036,7 +1077,7 @@ function verdictTag(f){
 }
 function viewReel(){
   // The reel itself; graded films trailing from earlier reels live in Sort.
-  const q = S.order.map(s => BY[s]).filter(f => inGenre(f) && !f.triage);
+  const q = S.order.map(s => BY[s]).filter(f => inGenre(f) && inCut(f) && !f.triage);
   return `<div class="sheet">${q.map((f, i) => {
     const g = st(f.slug), dim = done(g) && !isPos(g.status, levelOf(g));
     return `<button class="tile ${dim ? 'dim' : ''}" data-a="tile" data-s="${esc(f.slug)}" style="animation-delay:${Math.min(i, 16) * 16}ms">
@@ -1170,11 +1211,10 @@ function key(k){
 function paintCompass(){ const s = $('#cpslot'); if(s) s.innerHTML = compass(); }
 function verdict(f, k){
   const side = S.pending === 'L' ? 'unseen' : 'seen', lv = LAND[side][k];
-  const dir = {ArrowLeft:'l', ArrowRight:'r', ArrowUp:'u', ArrowDown:'d'}[k];
   setGrade(f.slug, gradeFor(side, lv), {src: k === 'ArrowUp' || k === 'ArrowDown' ? 'strong' : 'fast', ms: Date.now() - S.shownAt});
   S.pending = null; S.pendingFor = null; S.last = {slug: f.slug, side}; S.times.push(Date.now());
   S.echo = rerank(f, side, lv);
-  advance(side, lv, dir);
+  advance();
 }
 function nudge(d, src){
   if(!S.last) return;
@@ -1216,19 +1256,11 @@ function rerank(f, side, lv){
   S.order = rest.concat(ids);
   return `<b class="neg">Pushed back</b> ${names}.`;
 }
-function advance(side, lv, dir){
+function advance(){
   renderHeader();
   const old = $('#focus'), stage = $('#stage'), q = queue();
   if(!old || !stage || !q.length){ renderMain(); return; }
-  $('#stampslot').innerHTML = `<span class="stamp ${isPos(side, lv) ? 'pos' : ''}">${esc(label(side, lv))}</span>`;
-  // The outgoing card is a clone that animates away; the next film is live
-  // immediately, so keys pressed mid-animation land on it.
-  const ghost = old.cloneNode(true);
-  ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
-  ghost.classList.add('ghost', 'ex-' + dir); ghost.style.top = old.offsetTop + 'px';
-  stage.appendChild(ghost); setTimeout(() => ghost.remove(), 320);
   old.outerHTML = focusCard(q[0], q);
-  $('#focus').classList.add('fresh');
   const h = $('#hud'); if(h) h.outerHTML = hud();
   $('#strip').innerHTML = stripHtml(q);
   preload();
@@ -1239,6 +1271,7 @@ function undo(button){
   grades[h.slug] = h.prev ? {...h.prev} : normalize({});
   writeDoc(h.slug, true);
   keepHistory(); S.pending = null;
+  if(!done(st(h.slug))) showIn(BY[h.slug]);
   S.order = h.order || S.order; S.last = h.last; S.echo = ''; S.moved = new Set(); S.pendingFor = null;
   if(!h.nudge){ S.times.pop(); S.order = [h.slug, ...S.order.filter(s => s !== h.slug)]; }
   renderHeader(); renderMain(false);
@@ -1250,7 +1283,7 @@ function pass(){
   setGrade(f.slug, gradeFor('unseen', PASS), {src: 'pass', ms: Date.now() - S.shownAt});
   S.pending = null; S.pendingFor = null; S.last = {slug: f.slug, side: 'unseen'}; S.times.push(Date.now());
   S.echo = ''; S.moved = new Set();
-  advance('unseen', PASS, 'd');
+  advance();
 }
 function toggleRerank(){
   S.rerank = !S.rerank;
@@ -1261,8 +1294,9 @@ function toggleRerank(){
 function skip(){
   const f = current(); if(!f) return;
   S.pending = null; S.pendingFor = null;
+  S.skipped.delete(f.slug); S.skipped.add(f.slug);
   S.order = S.order.filter(s => s !== f.slug).concat(f.slug);
-  renderMain(false); $('#focus')?.classList.add('fresh');
+  renderMain(false);
 }
 function sortKey(k){
   if(!S.sel) return;
@@ -1290,7 +1324,7 @@ async function openPop(kind){
       + `<a class="opt new" href="/p/${encodeURIComponent(DATA.profile)}/new"><span class="dot plus">+</span><span class="l"><b>New pool</b><em>Pick three films, see matches right away</em></span></a>`
       + `<a class="opt new" href="${POOLS_URL}"><span class="dot"></span><span class="l"><b>Manage pools</b><em>Rename, reorder, archive</em></span></a>`;
   } else if(kind === 'genre'){
-    const gc = {}; FILMS.forEach(f => f.genres.forEach(g => gc[g] = (gc[g] || 0) + 1));
+    const gc = {}; FILMS.filter(f => inCut(f) || done(st(f.slug))).forEach(f => f.genres.forEach(g => gc[g] = (gc[g] || 0) + 1));
     h = `<h6>Filter this reel</h6><button class="opt ${S.genres.size ? '' : 'on'}" data-a="allgenre"><span class="tick"></span><span class="l"><b>All genres</b></span></button>`
       + Object.entries(gc).sort((a, b) => b[1] - a[1]).map(([g, c]) => `<button class="opt ${S.genres.has(g) ? 'on' : ''}" data-a="genre" data-g="${esc(g)}"><span class="tick"></span><span class="l"><b>${esc(g)}</b></span><span class="c">${c}</span></button>`).join('');
   } else {
@@ -1367,6 +1401,7 @@ function palDraw(){
 }
 function openFilm(slug){
   if(done(st(slug))){ S.sel = slug; setTab('sort', true); return; }
+  showIn(BY[slug]);
   S.genres.clear(); S.order = [slug, ...S.order.filter(s => s !== slug)];
   setTab('grade');
 }
@@ -1377,7 +1412,7 @@ function openHelp(){
     <div><h3><span class="kbd">←</span> Haven't seen</h3>${row('← ←', 'unseen', LAND.unseen.ArrowLeft)}${row('← →', 'unseen', LAND.unseen.ArrowRight)}${row('← ↑', 'unseen', LAND.unseen.ArrowUp)}${row('← ↓', 'unseen', 'nv')}</div>
     <div><h3><span class="kbd">→</span> Seen it</h3>${row('→ ←', 'seen', LAND.seen.ArrowLeft)}${row('→ →', 'seen', LAND.seen.ArrowRight)}${row('→ ↑', 'seen', LAND.seen.ArrowUp)}${row('→ ↓', 'seen', LAND.seen.ArrowDown)}</div></div>
     <p><b>Shortlist or watchlist.</b> <span class="kbd">←</span><span class="kbd">→</span> means it looks like a fit and goes on the shortlist, sorted by how well it matches. <span class="kbd">←</span><span class="kbd">↑</span> means you mean to watch it and puts it on the watchlist. In either list, select a film and press <span class="kbd">↑</span> <span class="kbd">↓</span> to move it between them.</p>
-    <p><b>After a verdict</b>, <span class="kbd">↑</span> <span class="kbd">↓</span> move it one rung while the next film waits. <b>Space</b> is "${esc(label('unseen', PASS).toLowerCase())}" (unseen, not a yes or a no), <b>Tab</b> skips, <b>Z</b> or <b>Backspace</b> undoes, <b>Esc</b> cancels a half-made verdict, <b>R</b> turns live re-rank ${S.rerank ? 'off' : 'on'}, <b>⌘K</b> jumps anywhere.</p>
+    <p><b>After a verdict</b>, <span class="kbd">↑</span> <span class="kbd">↓</span> move it one rung while the next film waits. <b>Space</b> is "${esc(label('unseen', PASS).toLowerCase())}" (unseen, not a yes or a no), <b>Tab</b> skips, <b>Z</b> or <b>Backspace</b> undoes, <b>Esc</b> cancels a half-made verdict, <b>G</b> switches between rare gems and everything, <b>N</b> between older films and any year, <b>R</b> turns live re-rank ${S.rerank ? 'off' : 'on'}, <b>⌘K</b> jumps anywhere.</p>
     <p><b>Model picks</b> sit under the shortlist: the model's best guesses you haven't graded. <b>Wildcards</b> (about one film in ten) come from just past the reel's cut with their score hidden, to check the cut isn't too narrow.</p>
     <p><b>What it does.</b> ${esc(SC.description)} Seen films at ${tiers}★ become this pool's seeds on the next recut. Hits widen the search; dislikes and nevers push away, nevers in every pool. Want-to-see never seeds; that takes a real watch.</p>
     <p><b>Recut</b> pulls your verdicts, retunes the four channel weights (graph, theme, people, quality), promotes seeds, re-crawls letterboxd and rebuilds the reel. New weights only apply if they beat the current ones on your newest verdicts.</p>
@@ -1449,7 +1484,7 @@ function setTab(k, keepSel){
 function act(a, el){
   const s = el.dataset.s, f = BY[s];
   switch(a){
-    case 'jump': S.order = [s, ...S.order.filter(x => x !== s)]; renderMain(false); $('#focus')?.classList.add('fresh'); break;
+    case 'jump': S.order = [s, ...S.order.filter(x => x !== s)]; renderMain(false); break;
     case 'tile': openFilm(s); break;
     case 'sel': S.sel = S.sel === s ? null : s; S.moved = new Set(); renderMain(false); break;
     case 'wopen': S.wl = s; renderMain(false); break;
@@ -1467,6 +1502,7 @@ function act(a, el){
     case 'inpools': openFilmPools(s, el); break;
     case 'topool': toggleFilmPool(el); break;
     case 'rchide': $('#rc').classList.remove('open'); if(S.recut && !S.recut.running && !S.recut.done){ S.recut = null; renderHeader(); } break;
+    case 'cut': setCut(el.dataset.c, el.dataset.v === '1'); break;
     case 'undo': undo(true); break;
     case 'psel': S.sel = S.sel === s ? null : s; S.wl = null; renderMain(false); break;
     case 'pick': pickVerdict(s, el.dataset.v); break;
@@ -1496,6 +1532,11 @@ document.addEventListener('click', e => {
   const a = e.target.closest('[data-a]'); if(a) act(a.dataset.a, a);
 });
 $('#pal-q').addEventListener('input', () => { palHl = 0; palDraw(); });
+let lastKey = '', lastAt = 0;
+function bounced(e){
+  const b = e.repeat || (e.key === lastKey && e.timeStamp - lastAt < 60);
+  lastKey = e.key; lastAt = e.timeStamp; return b;
+}
 document.addEventListener('keydown', e => {
   if(S.tour !== null){ tourKey(e); return; }
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); $('#pal').classList.contains('open') ? closePop() : openPal(); return; }
@@ -1521,9 +1562,14 @@ document.addEventListener('keydown', e => {
   if((S.tab === 'short' || S.tab === 'watch') && S.sel && (e.key === 'ArrowUp' || e.key === 'ArrowDown')){ e.preventDefault(); listNudge(e.key === 'ArrowUp' ? 1 : -1); return; }
   if(e.key === 'z' || e.key === 'Z' || e.key === 'Backspace'){ e.preventDefault(); undo(); return; }
   if(S.tab !== 'grade') return;
+  // One press, one step: a key held a moment too long repeats, and would
+  // answer both questions and start on the next film.
+  if((arrow || e.key === ' ' || e.key === 'Tab') && bounced(e)){ e.preventDefault(); return; }
   if(arrow){ e.preventDefault(); key(e.key); return; }
   if(e.key === ' '){ e.preventDefault(); pass(); return; }
   if(e.key === 'Tab' && !e.shiftKey){ e.preventDefault(); skip(); return; }
+  if((e.key === 'g' || e.key === 'G') && S.tab === 'grade'){ setCut('gems', !S.gems); return; }
+  if((e.key === 'n' || e.key === 'N') && S.tab === 'grade'){ setCut('old', !S.old); return; }
   if(e.key === 'r' || e.key === 'R'){ toggleRerank(); return; }
 });
 addEventListener('resize', placeBar);
@@ -1655,7 +1701,7 @@ function tourKey(e){
   if(e.metaKey || e.ctrlKey || e.altKey) return;
   const st = TOUR[S.tour], arrow = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key);
   if(e.key === 'Escape' && !(st.try && T.pending)){ e.preventDefault(); return tourEnd(); }
-  if(st.try && (arrow || e.key === 'Escape')){ e.preventDefault(); return tourTry(e.key); }
+  if(st.try && (arrow || e.key === 'Escape')){ e.preventDefault(); if(bounced(e)) return; return tourTry(e.key); }
   if(e.key === 'Enter' || e.key === 'ArrowRight' || e.key === ' '){ e.preventDefault(); return S.tour === TOUR.length - 1 ? tourEnd() : tour(S.tour + 1); }
   if(e.key === 'ArrowLeft'){ e.preventDefault(); return tour(S.tour - 1); }
 }

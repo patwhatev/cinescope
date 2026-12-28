@@ -35,7 +35,7 @@ def reel(profile, name):
             for line in fh:
                 if line.startswith("const DATA = "):
                     data = json.loads(line[len("const DATA = "):].rstrip().rstrip(";"))
-                    cards = [{k: f.get(k) for k in ("slug", "poster", "triage")} for f in data["films"]]
+                    cards = [{k: f.get(k) for k in ("slug", "poster", "triage", "reserve")} for f in data["films"]]
                     break
         _reel_memo[path] = (m, cards)
     return _reel_memo[path][1]
@@ -50,7 +50,7 @@ def overview(profile, films):
     out = []
     for name, e in (prof.get("pools") or {}).items():
         P = common.paths(profile, name)
-        cards = [c for c in reel(profile, name) if not c["triage"]]
+        cards = [c for c in reel(profile, name) if not c["triage"] and not c["reserve"]]
         todo = [c for c in cards if not judged.get(c["slug"])]
         mine = [v for s, v in judged.items() if v and pools.in_pool(asg, s, name)]
         seen = [v for v in mine if v[0] == "rating"]

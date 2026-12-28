@@ -249,6 +249,7 @@ function onClick(b, d){
 }
 function onSubmit(t){ mark(); S.text = t; render(); think(); }
 document.addEventListener('keydown', e => {
+  if(e.repeat && !e.target.matches('input')) return e.preventDefault();   // one press, one step
   if(e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
   const f = started() && !due() && cur(); if(!f) return;
   const asked = S.reacts.some(x => x.slug === f.slug);
@@ -288,6 +289,7 @@ function onClick(b, d){
 }
 function onSubmit(){}
 document.addEventListener('keydown', e => {
+  if(e.repeat && !e.target.matches('input')) return e.preventDefault();   // one press, one step
   if(e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = {ArrowLeft: ['win', 0], ArrowRight: ['win', 1], ArrowUp: ['both', 0], ArrowDown: ['neither', 0]}[e.key];
   if(k && R && R.pair && S.duels.length < goal()){ e.preventDefault(); answer(...k); } else if(e.key === 'z') undo();
@@ -410,6 +412,7 @@ function onSubmit(t){
   mark(); S.text = t; S.ui.said = t; render(); think();
 }
 document.addEventListener('keydown', e => {
+  if(e.repeat && !e.target.matches('input')) return e.preventDefault();   // one press, one step
   if(e.key === 'Escape' && open) return leave({shut: ''});
   if(e.target.matches('input') || e.metaKey || e.ctrlKey) return;
   if(e.key === 'z') return undo();
