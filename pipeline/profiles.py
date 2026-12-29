@@ -38,6 +38,7 @@ def check_name(name, what):
         sys.exit("%s name %r: use lowercase letters, digits, - or _" % (what, name))
 
 
+@common.edits
 def add_pool(profile, name, description=""):
     check_name(name, "pool")
     if name in common.RESERVED:
@@ -58,6 +59,7 @@ def add_pool(profile, name, description=""):
     print("pool %s/%s -> %s" % (profile, name, P.pool_dir))
 
 
+@common.edits
 def cmd_new(args):
     check_name(args.name, "profile")
     if args.name in common.list_profiles():
@@ -121,6 +123,7 @@ def cmd_show(args):
             print("    %-24s %s" % (k, v))
 
 
+@common.edits
 def cmd_pool(args):
     profile = common.profile_name()
     if args.action == "add":
@@ -173,8 +176,7 @@ def cmd_seed(args):
         have.add(slug)
         added.append(slug)
         print("  + %s" % line)
-    with open(P.seeds, "w", encoding="utf-8") as fh:
-        fh.write(head + ("\n" + marker + tail if marker else ""))
+    common.write_text(P.seeds, head + ("\n" + marker + tail if marker else ""))
     print("%d seed(s) added to %s/%s" % (len(added), profile, args.pool))
 
 

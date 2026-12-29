@@ -16,7 +16,7 @@ const LAND = {
   R: {ArrowLeft: DIS, ArrowRight: HIT, ArrowUp: UP, ArrowDown: 1}};
 const cap1 = t => { t = String(t || '').split(' -- ')[0]; return t.charAt(0).toUpperCase() + t.slice(1); };
 const label = (side, lv) => side === 'R' ? cap1(D.scale.rating_tips[lv])
-  : lv === 'nv' ? 'Never' : lv === HIT ? 'Like' : lv === HIT + 1 ? 'Watchlist' : cap1(D.scale.interest_tips[lv]);
+  : lv === 'nv' ? 'Never' : lv === HIT ? 'Maybe' : lv === MISS ? 'Not for me' : lv === Math.max(MISS + 1, HIT - 1) ? 'Not sure' : lv === HIT + 1 ? 'Watchlist' : cap1(D.scale.interest_tips[lv]);
 const isPos = lv => lv !== 'nv' && lv >= HIT;
 // The two-key pad: have you seen it, then what do you make of it.
 function pads(first){
@@ -27,8 +27,8 @@ function pads(first){
 
 # An unfinished pool, saved as you go. Both views of /new use this; each page
 # supplies draftBody(), and reads the other's work back when it loads.
-DRAFT_JS = r"""let draftId = null, draftT, saving = Promise.resolve(), keeping = false;
-const bare = b => !b.seeds.length && !b.text && !Object.keys(b.verdicts).length && !(b.web && ((b.web.reacts || []).length || Object.keys(b.web.pulls || {}).length));
+DRAFT_JS = r"""let draftId = null, draftT, saving = Promise.resolve(), keeping = false, unsaved = false;
+const bare = b => !b.named && !b.seeds.length && !b.text && !Object.keys(b.verdicts).length && !(b.web && ((b.web.reacts || []).length || Object.keys(b.web.pulls || {}).length));
 const viewUrl = v => D.pool ? D.pool.url + (v === 'seed' ? '' : 'web') : '/p/' + encodeURIComponent(D.profile) + '/new' + ((v === 'seed' ? '' : '?view=web') + (draftId ? '&draft=' + draftId : '')).replace(/^&/, '?');
 function saveDraft(){
   if(D.pool) return savePool();   // a kept pool has no draft: see web_page.py
@@ -38,12 +38,15 @@ function saveDraft(){
     draftId = Array.from(crypto.getRandomValues(new Uint8Array(6)), x => x.toString(16).padStart(2, '0')).join('');
     history.replaceState(null, '', viewUrl(b.view));
   }
-  clearTimeout(draftT); draftT = setTimeout(saveNow, 500);
+  unsaved = true; clearTimeout(draftT); draftT = setTimeout(saveNow, 500);
 }
 function saveNow(){
-  clearTimeout(draftT); const b = draftBody();
-  return saving = saving.then(() => post(API + '/drafts/' + draftId + (bare(b) ? '/delete' : ''), b));
+  clearTimeout(draftT); const b = draftBody(); unsaved = false;
+  return saving = saving.then(() => post(API + '/drafts/' + draftId + (bare(b) ? '/delete' : ''), b))
+    .then(r => { if(r && r.down && !keeping){ unsaved = true; clearTimeout(draftT); draftT = setTimeout(saveNow, 4000); } });   // keep trying until it's back
 }
+// Closing the page inside the half second before a save: send it on the way out.
+addEventListener('pagehide', () => { if(D.pool || keeping || !unsaved) return; const b = draftBody(); if(!bare(b)) navigator.sendBeacon(API + '/drafts/' + draftId, JSON.stringify(b)); });
 async function flushDraft(){ if(D.pool) return flushPool(); clearTimeout(draftT); if(!draftId) return; if(keeping) return saving; await saveNow(); }
 // Switching view: save first, then the other page picks the draft up.
 document.addEventListener('click', async e => {
@@ -52,6 +55,18 @@ document.addEventListener('click', async e => {
   if(v !== 'seed'){ try{ sessionStorage.setItem('cinescope-view', v); }catch(e){} if(typeof setView === 'function') return setView(v); }
   if(await flushDraft() === false) return; location.href = viewUrl(v);
 });"""
+
+
+# A new pool is named before anything else, so it starts with an intention.
+# The page calls namer(el, then); D.titles are the names already taken.
+NAME_JS = r"""function namer(el, then){
+  el.innerHTML = `<div class="kick">New pool</div><h1>Name your pool</h1><p class="lede">A mood, an occasion, a person, a feeling you’re after. You can change it any time.</p>
+    <form class="namer" id="namer"><input type="text" id="first" maxlength="48" placeholder="Rainy Sunday, or films to argue about" aria-label="Name this pool" autocomplete="off" spellcheck="false"><button class="cta" disabled>Continue &rarr;</button></form><div class="err" id="ferr" role="alert"></div>`;
+  const i = el.querySelector('#first'), b = el.querySelector('.cta'), dup = () => D.titles.some(x => x.toLowerCase() === i.value.trim().toLowerCase());
+  i.oninput = () => { b.disabled = !i.value.trim() || dup(); el.querySelector('#ferr').textContent = dup() ? 'There’s already a pool with that name.' : ''; };
+  el.querySelector('#namer').onsubmit = e => { e.preventDefault(); e.stopPropagation(); if(!b.disabled) then(i.value.trim()); };
+  i.focus({preventScroll: true});
+}"""
 
 
 HEAD = r"""<!DOCTYPE html>
@@ -82,6 +97,8 @@ button,input,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .top{display:flex;align-items:center;justify-content:space-between;padding:18px 28px;border-bottom:1px solid var(--line)}
 .mark{font:700 13px/1 var(--bill);letter-spacing:.32em;text-transform:uppercase;text-decoration:none}
+.mark{transition:color .15s}.mark:hover{color:var(--acc)}.mark:active{opacity:.7}
+.vsw[hidden]{display:none!important}
 .back{font-size:13px;color:var(--mute);text-decoration:none}
 .back:hover{color:var(--ink)}
 __VIEW_CSS__/* Same header heights as the grading page, so the view switch never moves. */
@@ -225,7 +242,10 @@ details.mood[open] summary{margin-bottom:14px}
 .mini .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .mini .big span{position:absolute;inset:auto 0 0;padding:16px;font:600 20px/1.2 var(--bill);text-transform:uppercase;color:var(--mute)}
 .mini.in{animation:rise .3s var(--ease) both}
-.mini h1{font-size:clamp(26px,4vw,42px);margin:10px 0 6px}
+.namer{display:flex;gap:10px;max-width:620px}.namer input{flex:1;font-size:17px}
+.ttl{--fs:clamp(26px,4vw,42px);display:flex;justify-content:space-between;gap:20px;margin:10px 0 6px}.ttl>span{flex:none;display:grid;align-items:center;height:calc(var(--fs)*1.02)}
+.mini h1{font-size:var(--fs);margin:0}
+.mini .from{font-size:13px;margin-top:-8px}
 .mini .mt{color:var(--mute);margin:0 0 12px}
 .mini .cast{color:var(--ink)}
 .mini .wy{display:inline-block;border-left:2px solid var(--acc);padding:2px 0 2px 12px;margin:0 0 14px;font-weight:600}
@@ -239,13 +259,6 @@ details.mood[open] summary{margin-bottom:14px}
 .pads .pu{grid-column:2}.pads .pl{grid-column:1}.pads .pm{display:grid;place-items:center;text-align:center;font-size:12px;color:var(--mute)}.pads .pd{grid-column:2}
 .under{display:flex;gap:18px;margin-top:14px;font-size:13px;color:var(--mute);flex-wrap:wrap}
 .wait{padding:60px 0;text-align:center;color:var(--mute)}
-.more12{border:1px solid rgb(46 232 138/.5);background:var(--acc-soft);border-radius:4px;padding:32px 24px 28px;text-align:center;color:var(--mute);animation:rise .3s var(--ease) both}
-.more12 h1{margin:0 0 8px}.more12>p{margin:0 auto 14px;max-width:52ch}
-.more12 .next{display:flex;justify-content:center;margin:20px 0 22px}
-.more12 .next i{width:74px;aspect-ratio:2/3;border-radius:3px;background:var(--fill2) center/cover;border:1px solid var(--line);margin:0 -9px;box-shadow:0 6px 18px rgb(0 0 0/.6)}
-.more12 .next i:nth-child(odd){transform:rotate(-4deg)}.more12 .next i:nth-child(even){transform:rotate(3deg) translateY(-5px)}
-.more12 .cta{font-size:18px;padding:20px 38px}
-.cta.quiet{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 @media (max-width:900px){#keeph{display:none}}
 @media (max-width:640px){.vl{order:2;flex-basis:100%;padding:8px 0}.vl input[type=text]{flex:1}.back{display:none}.mini{grid-template-columns:110px minmax(0,1fr);gap:16px}.mini .sy,.mini .pads,.mini .under{grid-column:1/-1}.mini .side{display:contents}.mini .txt{grid-column:2}.bar{flex-wrap:wrap}main{padding:30px 18px 80px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -277,7 +290,7 @@ async function post(url, body){
   try{
     const res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     return await res.json();
-  }catch(e){ return {error: 'The server didn’t answer. Is serve.sh running?'}; }
+  }catch(e){ return {down: true, error: 'The server didn’t answer. Is serve.sh running?'}; }
 }
 const slugify = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 let scale = D.scales[0].name;
@@ -300,16 +313,16 @@ $('#pname').focus();
 """
 
 START = HEAD + r"""<body>
-<div class="hd2"><div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a><button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" hidden disabled>__UNDO__</button>__ME__</span></div>
+<div class="hd2"><div class="top"><a class="mark" href="/">Cinescope</a><span class="tr-r"><a class="back" id="back" href="/">&larr; Back</a>__ME__</span></div>
 <div class="vrow"><div class="vl" id="keep" hidden><input type="text" id="name" maxlength="48" autocomplete="off" spellcheck="false" aria-label="Pool name" placeholder="Name this pool"><button class="cta" id="go">Keep this pool</button><span class="sub" id="keeph"></span></div>__SWITCH__<div class="err" id="err"></div></div></div>
 <main class="wide">
-  <div id="pick">
+  <div id="name1" hidden></div>
+  <div id="pick" hidden>
     <div class="kick" id="kick"></div>
-    <h1>Name a film you’d happily watch again tonight.</h1>
-    <p class="lede">Pick three. Cinescope deals you films like them right away; nothing to name or save yet.</p>
-    <button class="btn2" id="viaweb" data-go="web" style="margin-bottom:22px">Seed via related web</button>
+    <h1>Where would you like to begin?</h1>
+    <p class="lede">Pick three films: ones you love, one you half remember, anything with the right feeling. There’s no wrong place to start.</p>
     <div class="search">
-      <input type="text" id="q" placeholder="Search a title, e.g. Hot Fuzz" autocomplete="off" spellcheck="false" aria-label="Search a film title">
+      <input type="text" id="q" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search a film title">
       <div class="dd" id="dd" hidden></div>
     </div>
     <div class="qmsg" id="qmsg" aria-live="polite"></div>
@@ -329,7 +342,7 @@ START = HEAD + r"""<body>
         <p class="sub" id="unread" hidden></p>
       </div>
     </details>
-    <div class="bar"><span class="sum" id="sum"></span><button class="cta" id="deal" disabled>Show me films &rarr;</button></div>
+    <div class="bar"><span class="sum" id="sum"></span><button class="cta" id="deal" disabled>Open the web &rarr;</button></div>
   </div>
 
   <div id="reel" hidden>
@@ -344,13 +357,13 @@ async function post(url, body){
   try{
     const res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     return await res.json();
-  }catch(e){ return {error: 'The server didn’t answer. Is serve.sh running?'}; }
+  }catch(e){ return {down: true, error: 'The server didn’t answer. Is serve.sh running?'}; }
 }
 const API = '/api/p/' + encodeURIComponent(D.profile);
 // picks: what the person chose on the era / length / lean rows. A key only
 // exists once they've clicked; until then the server reads it from the words.
 const S = {stage: 'pick', seeds: [], sugg: null, removed: new Set(), picks: {}, seen: new Set(), passed: new Set(),
-  nameTouched: false, verdicts: {}, order: [], queue: [], target: 12, pending: null, shownAt: 0, shown: null,
+  nameTouched: false, verdicts: {}, order: [], queue: [], pending: null, shownAt: 0, shown: null,
   web: null, wallAt: 0, fetching: 0, offline: false};
 const ERA = [['any', 'Any era', null, null], ['pre70', 'Before 1970', null, 1969], ['7080', '70s\u201380s', 1970, 1989],
   ['9000', '90s\u201300s', 1990, 2009], ['10on', '2010 on', 2010, null]];
@@ -360,7 +373,7 @@ const LEAN = [['0', 'Either', 0], ['gems', 'Hidden gems', 0.4], ['crowd', 'Crowd
 // ---- the same two-key grammar as the grading page ----------------------------
 __VERDICT_JS__
 __FILTER_JS__// The mini-reel deals again when a filter changes. No counts here.
-const decadeLeft = () => null;
+const decadeLeft = () => null, genreLeft = () => null;
 function onCut(){ if(S.stage !== 'reel') return; S.queue = []; S.shown = S.pending = S.sugg = null; drawReel(); refresh(); }
 const doc = (side, lv) => side === 'R' ? {status: 'seen', rating: lv, interest: null, never: false}
   : lv === 'nv' ? {status: 'unseen', never: true, interest: null, rating: null} : {status: 'unseen', interest: lv, never: false, rating: null};
@@ -380,7 +393,6 @@ document.addEventListener('click', e => {
   else if(b.id === 'undo'){ undo(); }
   else if(b.id === 'later'){ later(); }
   else if(b.id === 'tofilms'){ show('pick'); }
-  else if(b.id === 'again') again();
 });
 
 // ---- pick: search -------------------------------------------------------------
@@ -539,14 +551,13 @@ function drawThemes(){
   $('#removed').innerHTML = gone.length ? `<span>Removed</span>${gone.map(t => `<button class="tok ghost" data-restore="${esc(t.token)}" title="Put it back"><i>+</i><span>${esc(t.label)}</span></button>`).join('')}${gone.length > 1 ? '<button class="linkish" data-restore="*">put all back</button>' : ''}` : '';
 }
 function summary(){
-  const n = S.seeds.length, c = crit(), bits = [n ? n + ' film' + (n === 1 ? '' : 's') + ' picked' : 'Pick a film to start'];
-  if(n && n < 3) bits.push('three works best');
+  const n = S.seeds.length, c = crit(), bits = [n < 3 ? `${n} of 3 films picked` : n + ' films picked'];
   if(c.year_min || c.year_max) bits.push((c.year_min || '…') + '–' + (c.year_max || 'now'));
   if(c.runtime_max) bits.push('≤ ' + c.runtime_max + ' min');
   if((c.genres_exclude || []).length) bits.push('no ' + c.genres_exclude.join(', '));
   if(S.fetching) bits.push('finding more on letterboxd…');
   $('#sum').textContent = bits.join(' · ');
-  $('#deal').disabled = !n;
+  $('#deal').disabled = n < 3;
 }
 
 // ---- suggestions: one call feeds the wall and the mini-reel ----------------------
@@ -559,13 +570,7 @@ function feeling({side, lv}){
   if(side === 'R') return lv > HIT ? 1 : lv >= HIT ? .7 : lv <= 1 ? -1 : -.7;
   return lv > HIT ? .6 : lv >= HIT ? .4 : lv <= MISS ? -.35 : 0;
 }
-// Says out loud what the next deal is built on: your strongest verdicts, newest first.
-function learnedLine(){
-  const v = [...S.order].reverse().map(s => S.verdicts[s]);
-  const top = sign => v.filter(x => sign * feeling(x) >= .35).sort((a, b) => sign * (feeling(b) - feeling(a))).slice(0, 2).map(x => x.title).join(' and ');
-  const more = top(1), less = top(-1), out = [more && 'more like ' + more, less && 'less like ' + less].filter(Boolean);
-  return out.length ? `<p class="sub">Next up: ${esc(out.join('; '))}.</p>` : '';
-}
+let wasDown = false;
 async function refresh(){
   clearTimeout(pollT);
   if(!ready()){ S.sugg = null; seq++; localCrit(); $('#tuned').hidden = true; drawWall(); return; }
@@ -575,7 +580,8 @@ async function refresh(){
     exclude: reel ? [...S.passed, ...Object.keys(S.verdicts)] : [...S.seen, ...S.passed],
     signals: S.order.map(s => [s, feeling(S.verdicts[s])]), feelings: told() ? S.web.beliefs : {}});
   if(my !== seq) return;
-  if(r.error){ if(!S.sugg) S.sugg = {criteria: {}, why: {}, themes: [], avoid: [], films: []}; S.fetching = 0; note(r.error); drawWall(); drawReel(); return; }
+  if(r.error){ if(!S.sugg) S.sugg = {criteria: {}, why: {}, themes: [], avoid: [], films: []}; S.fetching = 0; note(r.error); drawWall(); drawReel(); wasDown = !!r.down; if(r.down) pollT = setTimeout(refresh, 4000); return; }
+  if(wasDown){ wasDown = false; note(''); }
   S.sugg = r; S.fetching = r.fetching || 0; S.offline = !!r.offline;
   $('#tuned').hidden = !(r.themes.length || r.avoid.length || (r.unread || []).length);
   const un = r.unread || [];
@@ -596,28 +602,29 @@ const taken = t => D.titles.some(x => x.toLowerCase() === t.toLowerCase());
 function show(stage){
   S.stage = stage;
   paintFilters(stage === 'reel');
-  $('#pick').hidden = stage !== 'pick'; $('#keep').hidden = $('#reel').hidden = $('#undo').hidden = stage !== 'reel';
+  $('#name1').hidden = stage !== 'name'; $('#pick').hidden = stage !== 'pick'; $('#reel').hidden = $('#go').hidden = $('#keeph').hidden = stage !== 'reel';
+  $('#keep').hidden = stage === 'name'; $('#views').hidden = stage !== 'reel';   // the name can change at any point
+  $('#kick').textContent = 'New pool';
   S.pending = null; S.shown = null; S.queue = [];
   scrollTo(0, 0);
   if(stage === 'reel') drawReel(); else { S.sugg = null; drawWall(); }
   refresh(); save();
 }
-$('#deal').addEventListener('click', () => show('reel'));
-const current = () => S.order.length < S.target ? S.queue.find(f => !S.verdicts[f.slug]) || null : null;
+$('#deal').addEventListener('click', async () => {
+  $('#deal').disabled = true; S.stage = 'reel'; save();
+  try{ sessionStorage.setItem('cinescope-view', 'web'); }catch(e){}
+  await flushDraft(); location.href = viewUrl('web');
+});
+const current = () => S.queue.find(f => !S.verdicts[f.slug]) || null;
+const undoBtn = () => `<button class="undoi" id="undo" title="Undo (Z)" aria-label="Undo" ${S.order.length || S.pending ? '' : 'disabled'}>__UNDO__</button>`;
 function drawReel(){
   if(S.stage !== 'reel') return;
   const f = current(), n = S.order.length, liked = S.order.filter(s => isPos(S.verdicts[s].lv)).length;
   $('#keeph').textContent = n ? `${liked} of ${n} look right so far` : '';
-  $('#go').classList.toggle('quiet', n >= S.target);   // one main button at a time
-  $('#undo').disabled = !n && !S.pending;
   if(!f){
     S.shown = null;
-    const links = `<div class="under" style="justify-content:center"><button class="linkish" id="tofilms">Change my films</button></div>`;
-    $('#card').innerHTML = n >= S.target
-      ? `<div class="more12"><h1>That’s ${n}.</h1><p>${liked} of them look right to you. The next 12 are picked from everything you’ve just told me, so each deal sharpens your pool.</p>${learnedLine()}
-        <div class="next" aria-hidden="true">${S.queue.filter(x => !S.verdicts[x.slug] && x.poster).slice(0, 5).map(x => `<i style="background-image:url('${esc(x.poster)}')"></i>`).join('')}</div>
-        <button class="cta" id="again">Deal 12 more &rarr;</button>${links}</div>`
-      : S.fetching || !S.sugg ? `<div class="wait"><p><span class="spin"></span>Finding films next to ${esc(S.seeds.map(x => x.title).join(', '))}…</p>${links}</div>`
+    const links = `<div class="under" style="justify-content:center;align-items:center">${n ? undoBtn() : ''}<button class="linkish" id="tofilms">Change my films</button></div>`;
+    $('#card').innerHTML = S.fetching || !S.sugg ? `<div class="wait"><p><span class="spin"></span>Finding films next to ${esc(S.seeds.map(x => x.title).join(', '))}…</p>${links}</div>`
       : `<div class="wait"><p>${S.offline ? 'Letterboxd isn’t answering, so there’s nothing new to show yet.' : cutOn() ? NOFIT : 'That’s everything close to these for now. Keeping the pool searches much further.'}</p>${links}</div>`;
     return;
   }
@@ -625,12 +632,13 @@ function drawReel(){
   if(fresh){ S.shown = f.slug; S.shownAt = Date.now(); S.pending = null; }
   const rt = f.runtime ? (f.runtime >= 60 ? Math.floor(f.runtime / 60) + 'h ' + f.runtime % 60 + 'm' : f.runtime + 'm') : '';
   $('#card').innerHTML = `<div class="mini ${fresh ? 'in' : ''}"><div class="big"><span>${esc(f.title)}</span>${f.poster ? `<img src="${esc(f.poster)}" alt="" onerror="this.remove()">` : ''}</div>
-    <div class="side"><div class="txt"><div class="kick">${n + 1} of ${S.target}</div><h1>${esc(f.title)}</h1>
+    <div class="side"><div class="txt"><div class="kick">${n ? n + ' graded' : 'First film'}</div><div class="ttl"><h1>${esc(f.title)}</h1><span>${undoBtn()}</span></div>
     <p class="mt">${[f.year, (f.dirs || []).join(', '), rt, (f.genres || []).join(', ')].filter(Boolean).map(esc).join(' · ')}</p>
+    ${(f.countries || []).length ? `<p class="mt from">${esc(f.countries[0])}</p>` : ''}
     ${(f.cast || []).length ? `<p class="mt cast">With ${esc(f.cast.slice(0, 3).join(', '))}</p>` : ''}
     <p class="wy">${esc((f.why || [])[0] || '')}</p></div>
     <p class="sy">${esc(f.synopsis || '')}</p>${pads(S.pending)}
-    <div class="under"><button class="linkish" id="later">Maybe later (space)</button><button class="linkish" id="tofilms">Change my films</button></div></div></div>`;
+    <div class="under"><button class="linkish" id="later">Not sure (space)</button><button class="linkish" id="tofilms">Change my films</button></div></div></div>`;
   S.queue.filter(x => x !== f && x.poster).slice(0, 3).forEach(x => { new Image().src = x.poster; });
 }
 function key(k){
@@ -638,7 +646,6 @@ function key(k){
   if(!S.pending){ if(k === 'ArrowLeft' || k === 'ArrowRight'){ S.pending = k === 'ArrowLeft' ? 'L' : 'R'; drawReel(); } return; }
   judge(S.pending, LAND[S.pending][k], k === 'ArrowUp' || k === 'ArrowDown' ? 'strong' : 'fast');
 }
-function again(){ S.target += 12; refresh(); drawReel(); scrollTo({top: 0}); }
 function later(){ if(current()) judge('L', Math.max(MISS + 1, HIT - 1), 'pass'); }
 function judge(side, lv, src){
   const f = current();
@@ -659,7 +666,6 @@ document.addEventListener('keydown', e => {
   // One press, one step: a held key must not answer twice.
   if(e.repeat && (e.key.startsWith('Arrow') || e.key === ' ' || e.key === 'Enter')){ e.preventDefault(); return; }
   if(e.key.startsWith('Arrow')){ e.preventDefault(); key(e.key); }
-  else if(e.key === 'Enter' && $('#again') && !e.target.closest('button,a')){ e.preventDefault(); again(); }
   else if(e.key === ' ' && !e.target.closest('button')){ e.preventDefault(); later(); }
   else if(e.key === 'Escape' && S.pending){ S.pending = null; drawReel(); }
   else if(e.key === 'z' || e.key === 'Z' || e.key === 'Backspace'){ e.preventDefault(); undo(); }
@@ -683,6 +689,7 @@ $('#go').addEventListener('click', async () => {
 
 // ---- draft: saved as you go, so leaving never loses it -----------------------------
 __DRAFT_JS__
+__NAME_JS__
 const save = saveDraft;
 // What was said in the related web still counts here: its feelings help pick
 // the films, and both go with the pool.
@@ -694,19 +701,20 @@ function draftBody(){
     removed: [...S.removed], passed: [...S.passed], stage: S.stage, verdicts: Object.fromEntries(S.order.map(s => [s, S.verdicts[s]])), web: S.web};
 }
 (function setup(){
-  $('#kick').textContent = 'New pool · ' + D.profile;
   $('#back').href = D.back; if(D.back === '/') $('#back').hidden = true;
   const d = D.draft;
   if(d){
     draftId = d.id; S.web = d.web || null; S.seeds = d.seeds || []; S.picks = d.picks || {}; S.removed = new Set(d.removed || []); S.passed = new Set(d.passed || []);
-    S.verdicts = d.verdicts || {}; S.order = Object.keys(S.verdicts); S.target = Math.max(12, Math.ceil((S.order.length + 1) / 12) * 12);
+    S.verdicts = d.verdicts || {}; S.order = Object.keys(S.verdicts);
     $('#want').value = d.text || ''; if(d.text || Object.keys(S.picks).length) $('#mood').open = true;
     // Only a name you typed comes back; older drafts didn't say which it was.
     if(d.title && (d.named || d.named == null && !d.title.startsWith('Like '))){ $('#name').value = d.title; S.nameTouched = true; }
   }
   drawPicks(); drawSeeds(); drawWall();
-  if(d && d.stage === 'reel' && S.seeds.length) show('reel');
-  else { if(S.seeds.length) refresh(); $('#q').focus({preventScroll: true}); }
+  const begin = () => { show('pick'); $('#q').focus({preventScroll: true}); };
+  if(!d || !$('#name').value && !S.seeds.length && !S.order.length && !$('#want').value){ S.stage = 'name'; $('#views').hidden = true; $('#name1').hidden = false; namer($('#name1'), t => { $('#name').value = t; begin(); }); }
+  else if(d && d.stage === 'reel' && S.seeds.length) show('reel');
+  else begin();
 })();
 </script>
 </body>
@@ -778,7 +786,7 @@ def new_profile(scales):
 
 def start(profile, titles, back, scale, starters, gem_max=0, draft=None):
     from profile_page import badge
-    return START.replace("__ME__", badge(profile)).replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", viewbar.switch("seed")).replace("__VERDICT_JS__", VERDICT_JS).replace("__FILTER_JS__", viewbar.PAGE_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
+    return START.replace("__ME__", badge(profile)).replace("__UNDO__", UNDO_ICON).replace("__SWITCH__", viewbar.switch("seed")).replace("__VERDICT_JS__", VERDICT_JS).replace("__FILTER_JS__", viewbar.PAGE_JS).replace("__DRAFT_JS__", DRAFT_JS).replace("__NAME_JS__", NAME_JS).replace("__TITLE__", "New pool").replace("__DATA__", _data({
         "profile": profile, "titles": titles, "back": back, "scale": scale,
         "starters": starters, "gem_max": gem_max, "draft": draft}))
 

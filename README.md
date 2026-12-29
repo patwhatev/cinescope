@@ -9,8 +9,57 @@ It has no opinion of its own about what's good. Rom-coms, anime, slasher
 films and slow cinema all go through the same machinery, and everything
 specific to a person lives in that person's **profile**.
 
-Self-hosted, standard-library Python 3.9+, no accounts, no dependencies, no
-services beyond letterboxd itself.
+It runs on your own machine, with no sign-up and nothing to install beyond
+Python. Your grades stay there. It goes online only to look up public film pages
+and posters on letterboxd, and to load its typefaces from Google Fonts.
+
+![The grading page: one film, the two-key compass](docs/img/grade.jpg)
+
+## Install
+
+You need **Python 3.9 or newer** (`python3 --version`) and **git**, on macOS or
+Linux. There are no packages to install.
+
+```bash
+git clone https://github.com/patwhatev/cinescope.git
+cd cinescope
+./serve.sh
+```
+
+Open **http://localhost:8420**. It asks who you are, then for a pool name and
+three films you like, and you're finding films. The first pool on a new machine
+looks its films up on letterboxd at about one a second, so the web takes a
+minute or so to fill in. After that they're on disk.
+
+- **Stop** with ctrl-C and start again with `./serve.sh`. Everything is where
+  you left it.
+- **Update** with `git pull`, then restart. Your data isn't part of the repo, so
+  updating never touches it.
+- **"Port 8420 is taken"** means it's probably running already. To run it
+  somewhere else: `./serve.sh --port 9000`.
+- **On your phone:** `./serve.sh --lan`, then open your computer's address on the
+  same wifi. There are no logins, so only do this on a network you trust.
+- **Windows** isn't tested. WSL is the best bet.
+
+### Your data
+
+Everything you do is saved on your computer as you do it. There's no save button
+and no cloud copy.
+
+| where | what | if you lose it |
+|---|---|---|
+| `profiles/` | people, pools, grades, notes, unfinished pools, pictures | it's gone, so **back this up** |
+| `data/` | film details and posters from letterboxd | it's looked up again |
+| your browser | how you like things shown: open tab, filters, sort order | back to the defaults |
+
+- **Back up** by stopping the server and copying `profiles/` somewhere safe. To
+  move to another computer, install there and put the folder in place.
+- **If the server stops while you're grading,** the browser holds on to those
+  grades and saves them when it's back, even if you closed the page.
+- **Deleting a pool** keeps its grades, and moves its folder to
+  `profiles/<person>/trash/`.
+- Git ignores both folders, so they can't be committed by accident. Deleting the
+  cinescope folder, or running `git clean -fdx` in it, does delete them.
 
 ## Profiles and pools
 
@@ -53,18 +102,11 @@ better than your default pool; near-ties stay put. Pin a
 film by hand with `profiles.py move`. `profiles.py suggest` flags a pool
 whose liked films fall into two distinct groups, and shows both groups.
 
-## Quick start
+## Starting a pool
 
-```bash
-./serve.sh             # -> http://localhost:8420
-```
+### From the command line
 
-With no profiles yet, the page asks who's grading and for three films they'd
-watch again, then deals matches straight away (see
-[New pools from the browser](#new-pools-from-the-browser)). A short tour opens
-the first time you grade.
-
-The same from the command line:
+Everything the browser does to set up a pool can be done here too:
 
 ```bash
 python3 pipeline/profiles.py new alex                 # creates profiles/alex, pool "main"
@@ -73,7 +115,7 @@ python3 pipeline/profiles.py pool add anime "hand-drawn, quiet, melancholy"
 python3 pipeline/profiles.py seed anime "Perfect Blue|1997" "Mind Game|2004"
 
 ./run.sh alex          # crawl + score + build every pool (minutes; cached after)
-./serve.sh             # -> http://localhost:8420, a short tour opens on first visit
+./serve.sh
 ```
 
 Or start from a letterboxd account. Watched films, star ratings and the
@@ -85,16 +127,17 @@ python3 pipeline/import_letterboxd.py <letterboxd-user> --profile alex
 ```
 
 A pool still needs at least one seed, either hand-written or promoted from a
-5★ verdict on a re-weigh.
+5★ verdict on a recut.
 
 ### New pools from the browser
 
-Press **Pools** in the header, then **New pool** (or ⌘K → New pool, or go to
-`/p/<profile>/new`).
+Press **Pools** in the header, then **New pool** (or go to
+`/p/<profile>/new`). It asks for a name first, so the pool has an intention
+from the start; you can change it any time.
 
 ![Start a pool: pick films you'd watch again](docs/img/pool-start.jpg)
 
-1. **Pick three films you'd happily watch again.** Search, or click one of
+1. **Pick three films with the right feeling.** Search, or click one of
    the well-known films on the wall. After the first pick the wall turns into
    matches, and picking one of those adds it too. A film that isn't in the
    local catalogue is looked up on letterboxd along with the films similar to
@@ -106,7 +149,10 @@ Press **Pools** in the header, then **New pool** (or ⌘K → New pool, or go to
    what words mean (`CONCEPTS` in intake.py). Anything else is reported as not
    understood, never guessed. "No comedy" leaves a genre out entirely; other
    "no", "not" and "nothing too" words push scores down.
-3. **Grade a mini-reel.** Twelve films, same two keys as the grading page,
+3. **Follow the web.** Your three films open out into matches (see below).
+   Press + on what pulls you in, and turn down what doesn't. Once you've said
+   yes or no to six, the cards open up. The web gets greener as you get there.
+4. **Go card by card, if you like.** Same two keys as the grading page,
    each with the reason it's there: letterboxd links it to one of your films,
    it shares their themes, or the same director made it. Sharing a genre
    isn't a reason. Every verdict re-deals what's left: films like the ones you
@@ -115,9 +161,7 @@ Press **Pools** in the header, then **New pool** (or ⌘K → New pool, or go to
    picks set, so liking one dry comedy doesn't turn the pool into comedies
    (`Lessons` in intake.py).
 
-![The mini-reel: grade before naming or saving anything](docs/img/pool-mini-reel.jpg)
-
-4. **Keep it.** Name it, and a full reel opens within a couple of seconds,
+5. **Keep it.** You can from the web or the cards. A full reel opens within a couple of seconds,
    built from films already on disk. The full crawl runs behind your grading
    and offers a deeper reel when it's done. If another pool is being recut,
    this one waits its turn.
@@ -130,15 +174,18 @@ The description goes under the pool in profile.json along with `criteria` and
 
 ### The related web
 
-**Seed via related web** on the New pool page, or the switch in its header,
-opens the other way in. Name one film you've never quite shaken and it opens
-out into the feelings it might be about, each a branch you can pull closer (+)
-or swap for another (×). Swapping one leaves the rest of the web as it was, and
-**Refresh web** starts over with new branches and new films. Open a film to
-grade it with the same two arrow keys as everywhere else. The **Wall** (V) shows
-the same matches as a grid: one click adds a film.
+![The related web: your films in the middle, branches of matches around them](docs/img/web.jpg)
 
-The two views share one draft, so you can switch at any point. Films you pick,
+A new pool's three films open here, and every pool you've kept has one, from
+the switch at top right. The films sit in the middle, with branches around them
+for the feelings they might be about. **+** on a film adds it as a maybe, and the
+same branch offers another in its place. **+** on a branch pulls it closer, and
+× swaps it for another, leaving the rest of the web as it was. **Refresh web** starts
+over with new branches and new films. Open a film to grade it with the same two
+arrow keys as everywhere else. The **Wall** (V) shows the same matches as a grid:
+one click adds a film, × turns it down.
+
+The web and the cards share one draft, so you can go back and forth. Films you pick,
 grades, notes and threads all carry over, and what you said in the web helps
 choose the films you're dealt to grade.
 
@@ -181,11 +228,6 @@ People work the same way: the circle at top right lists profiles and has
 Each keeps its own verdicts, pools and star scale. There are
 no logins.
 
-<p>
-<img src="docs/img/tour-new-pool.jpg" width="49%" alt="Tour: start a new pool">
-<img src="docs/img/tour-new-profile.jpg" width="49%" alt="Tour: add another person">
-</p>
-
 Other commands:
 
 ```bash
@@ -194,22 +236,14 @@ python3 pipeline/profiles.py assign [--pool P] [--all]   # where each verdict la
 python3 pipeline/profiles.py move <slug> <pool>          # pin one
 python3 pipeline/profiles.py suggest                     # pools that look like two tastes
 ./run.sh alex anime                                      # just one pool
-./serve.sh --lan                                         # grade from your phone on the same wifi
 ```
 
 ## Grading
 
-![The grading page: one film, the two-key compass](docs/img/grade-armed.jpg)
-
 The first time you open the page, a short tour walks through everything
 below, including a practice card that records nothing. It also shows how to
-start a new pool and add another person. Replay it from **?**
-or **⌘K → Take the tour**, or open any page with `?tour` on the URL.
-
-<p>
-<img src="docs/img/tour-1.jpg" width="49%" alt="Tour: welcome">
-<img src="docs/img/tour-4.jpg" width="49%" alt="Tour: practice card">
-</p>
+start a new pool and add another person. Replay it from **?**,
+or open any page with `?tour` on the URL.
 
 ### Two keys per film
 
@@ -218,71 +252,52 @@ two gives the verdict:
 
 | | ← against | → for | ↑ strongly for | ↓ strongly against |
 |---|---|---|---|---|
-| **← haven't seen** | a firm no (`miss_max`) | like: looks like a fit (`hit_min`) | watchlist: I mean to watch it | never |
+| **← haven't seen** | not for me (`miss_max`) | maybe: looks like a fit (`hit_min`) | watchlist: I mean to watch it | never |
 | **→ seen it** | didn't like (`dislike_max`) | a hit (`hit_min`) | one above `hit_min` | hated it (1) |
-
-![Key one pressed: the compass shows where each second key lands](docs/img/tour-3.jpg)
 
 The landings come from the profile's scale, so "for" always lands on a hit.
 Green means a hit, which steers the next reel toward films like it.
 
-### Refine without lifting a finger
-
-After a verdict, the next film waits for ← or →. That leaves ↑ and ↓ free to
-move the verdict you just gave one rung. On `top-heavy`, →↑↑ is a 5★ heavy
-seed in three presses.
-
-![After a verdict: the last-verdict ladder and what the re-rank pulled forward](docs/img/grade-verdict.jpg)
+### Keys
 
 | key | does |
 |---|---|
-| ↑ ↓ | nudge the last verdict a rung |
-| Space | "maybe later": unseen, one rung under a hit. Not a yes or a no; it trains lightly |
+| Space | "not sure": unseen, one rung under a hit. Not a yes or a no; it trains lightly |
 | Tab | skip for now |
 | Z / Backspace | undo, same as the circular arrow beside the film's title. It goes back up to 30 steps and survives a reload |
 | Esc | cancel a half-made verdict |
 | G | rare gems only / any and all, in every view |
-| R | live re-rank on / off |
-| ⌘K | jump to any pool, genre, profile, tab or film |
 | ? | every key, and the tour |
-
-**Live re-rank.** A strong verdict pulls up to three look-alikes to the
-front right away: same director, shared seed paths, shared genres. A like
-or a want pulls them forward; a hate or a never sends them to the back. You
-can confirm or break a hunch while it's fresh. The new order only lives in
-the page; the next recut replaces it. Press **R** (or click the
-per-minute counter) to turn it off.
 
 **Filters**, beside the Card / Web / Wall switch, works in all three views and
 remembers your choice. It opens **Rare gems** (films few people
-have rated) and the decades, from pre-1950 to the 2020s. Pick any number of
-decades. Each shows how many films are left.
+have rated), the decades from pre-1950 to the 2020s, and genres. Pick any
+number of each. Each shows how many films are left. It works on Your recs,
+Sort and Reel too.
 
 **Card, Web, Wall**, at the top right of every page you grade on, switches
 between one film at a time, the related web and the Wall.
 
-### Watchlist and model picks
+### Watchlist and your recs
 
 Unseen films you're for go one of two ways:
 
-- **Like** (← →) is for likely fits you haven't committed to.
+- **Maybe** (← →) is for likely fits you haven't committed to.
 - **Watchlist** (← ↑) is for the ones you mean to watch.
 
 The **Watchlist** tab shows both, the ones you mean to watch first. **Only
-ones I love** hides the likes. Select a film and press ↑ / ↓ to move it.
+ones I love** hides the maybes. Select a film and press ↑ / ↓ to move it.
 "Watched it" turns it into a seen verdict with a 1–5 rating.
 
-Both count as hits for tuning: a like trains at the scale's
+Both count as hits for tuning: a maybe trains at the scale's
 `interest_weights` for `hit_min`, a watchlist film a little harder.
-`watchlist.csv` has a `list` column with the same split, where likes are
+`watchlist.csv` has a `list` column with the same split, where maybes are
 called `shortlist`.
 
-**Model picks** sit under the list. They are the model's best-scored
+**Your recs** have their own tab. They are the model's best-scored
 films you haven't graded, so discovery doesn't wait on the grading queue.
 Nothing there is yours until you press something: select a pick, then press
-→ to like it, ↑ to put it on the watchlist, or ← to say no.
-
-![Model picks](docs/img/model-picks.jpg)
+→ for maybe, ↑ to put it on the watchlist, or ← for not for me.
 
 **Wildcards.** About one reel slot in ten (`explore_share`) is a wildcard.
 Each one is a film from just past the reel's cut, picked for a genre the reel
@@ -293,26 +308,26 @@ comfort zone (see *Measuring it*).
 
 ### Sort, reel, getting around
 
-**Sort** lays out every verdict in five groups: seen and liked, watchlist, like,
-didn't like and not for me. Each group is split by rung. Select a film,
-then:
+**Sort** lays out every verdict in five groups: seen and liked, watchlist, maybe,
+didn't like and not for me. Search it, or order it by newest, A–Z or year. Each
+group scrolls by itself. Select a film, then:
 
 - ↑ / ↓ moves it a rung.
-- ← / → moves it to the next group.
+- ← / → moves it to the next group. It stays in view wherever it lands.
 
 Seen films on the seed rungs become seeds on the next recut. **Reel** is the
 whole reel as a poster sheet.
 
 ![Sort](docs/img/sort.jpg)
 
-<p>
-<img src="docs/img/reel.jpg" width="49%" alt="Reel">
-<img src="docs/img/palette.jpg" width="49%" alt="Jump to (⌘K)">
-</p>
+The header switches pool (or the mix, or starts a new one) and profile.
 
-The header switches pool (or the mix, or starts a new one), genre filter and profile. **Recut**
-counts the verdicts you've given since the reel was cut and runs the whole
-loop in the background:
+**New films arrive by themselves.** The server recuts a pool once it has 25
+verdicts its last recut hasn't learned from, or 3 once its reel is down to its
+last five films. It runs in the background, and a notice under the tabs says what
+it's doing, then folds down to a small tag. One pool is searched at a time; others
+wait their turn. `CINESCOPE_AUTO=50 ./serve.sh` changes the number and
+`CINESCOPE_AUTO=0` turns it off. `./run.sh <person> <pool>` still does it by hand:
 
 pull grades → tune weights → promote seeds → crawl → score → report → build
 
@@ -320,8 +335,8 @@ The page also records how each verdict was given, for `tune.py`'s
 diagnostics. These are the `src`, `ms` and `explore` columns in
 `grades.db`:
 
-- `src`: fast two keys, a strong key, a nudge afterwards, Space, a list, Sort,
-  or a model pick.
+- `src`: fast two keys, a strong key, a nudge in a list, Space, a list, Sort,
+  or your recs (`pick`).
 - `ms`: how long the card was on screen.
 - `explore`: whether the film was a wildcard.
 
@@ -383,8 +398,9 @@ Corrections, all in settings:
 ## Tests
 
 `./test.sh` drives the real pages in headless Chrome: two-key grading, undo,
-the filters, The Web and the Wall, starting and keeping a pool. It builds its
-own invented films in a temp folder, so it never reads your profiles and never
+the filters, The Web and the Wall, starting and keeping a pool. It also checks
+that your data lasts: it installs a fresh copy, stops and kills the server, grades
+while it's down, and makes edits at the same moment. It builds its own invented films in a temp folder, so it never reads your profiles and never
 goes online. It needs Node 22+ and Chrome.
 
 ## Measuring it
@@ -483,7 +499,7 @@ pipeline/
   report.py          markdown report per iteration
   build_ui.py        the grading page (pool or mix). MODE=local|artifact
   fetch_posters.py   poster cache
-  serve.py           local server + background re-weigh
+  serve.py           local server + background recuts
   import_letterboxd.py  watched / ratings / watchlist -> grades.db
   okru_walk.py       step through a watchlist, one search tab per film
   reparse.py         re-run parse.py over cached html, no network

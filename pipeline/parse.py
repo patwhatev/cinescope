@@ -47,6 +47,10 @@ def _section(page, heading):
     return m.group(1) if m else ""
 
 
+def countries(ld):
+    return [_html.unescape(c["name"]) for c in ld.get("countryOfOrigin") or [] if isinstance(c, dict) and c.get("name")]
+
+
 def film(slug, page):
     title = ""
     m = re.search(r'<meta property="og:title" content="([^"]+)"', page)
@@ -111,4 +115,5 @@ def film(slug, page):
         "poster": poster,
         "synopsis": synopsis,
         "runtime": runtime,
+        "countries": countries(ld),
     }

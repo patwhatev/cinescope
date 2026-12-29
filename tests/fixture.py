@@ -34,6 +34,7 @@ def films(n=360):
             "directors": [["d-%d" % i, "Director %d" % i]], "writers": [], "cast": [["a-%d" % (i % 40), "Actor %d" % (i % 40)]],
             "cast_billed": ["Actor %d" % (i % 40)], "genres": [genre], "themes": [mini], "mini_themes": [mini],
             "rating": round(rng.uniform(3.2, 4.3), 2),
+            "countries": ["Japan", "France"],
             "rating_count": rng.randint(3000, 90000) if small else rng.randint(150000, 2000000),
             "similar": ["film-%03d" % j for j in rng.sample(near, 8)],
             "poster": "http://127.0.0.1:9/none.jpg",   # never loads; some pages only pick films that have one

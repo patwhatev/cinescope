@@ -50,6 +50,8 @@ def overview(profile, films):
     out = []
     for name, e in (prof.get("pools") or {}).items():
         P = common.paths(profile, name)
+        # Scoring dates a cut; the page alone can be rebuilt at any time.
+        cut = int(os.path.getmtime(P.scores) * 1000) if os.path.exists(P.scores) else 0
         cards = [c for c in reel(profile, name) if not c["triage"] and not c["reserve"]]
         todo = [c for c in cards if not judged.get(c["slug"])]
         mine = [v for s, v in judged.items() if v and pools.in_pool(asg, s, name)]
@@ -65,9 +67,11 @@ def overview(profile, films):
             "archived": bool((e or {}).get("archived")),
             "default": name == prof.get("default_pool"),
             "seeds": len(seeds), "verdicts": len(mine), "to_grade": len(todo),
+            # Verdicts in this pool that its last recut hasn't learned from.
+            "new": sum(1 for s, v in judged.items() if v and pools.in_pool(asg, s, name) and (rows[s].get("ts") or 0) > cut),
             # Too few seen films and the rate is noise, so don't show one.
             "hit_rate": round(100.0 * hits / len(seen)) if len(seen) >= 5 else None,
-            "cut_at": int(os.path.getmtime(P.dailies) * 1000) if os.path.exists(P.dailies) else None,
+            "cut_at": cut or None,
             "posters": art,
         })
     dr = [{"id": d["id"], "title": d.get("title") or "Untitled", "ts": d.get("ts"),
@@ -83,6 +87,7 @@ def _pick_default(prof):
         prof["default_pool"] = live[0] if live else next(iter(prof["pools"]), None)
 
 
+@common.edits
 def update(profile, name, body):
     """Apply title / description / archived / default. Returns an error or None."""
     prof = common.load_profile(profile)
@@ -111,6 +116,7 @@ def update(profile, name, body):
     return None
 
 
+@common.edits
 def reorder(profile, order):
     prof = common.load_profile(profile)
     old = prof["pools"]
@@ -120,6 +126,7 @@ def reorder(profile, order):
     common.save_profile(prof, profile)
 
 
+@common.edits
 def delete(profile, name):
     """Remove a pool. Verdicts are about you, not the pool, so they stay: a
     film in another pool settles there, the rest go back to auto-assignment."""
@@ -163,10 +170,10 @@ def _drop_hand_seed(path, slug):
     head, mark, tail = text.partition(common.SEED_MARKER)
     keep = [ln for ln in head.splitlines(True) if ln.split("|")[0].strip() != slug or ln.lstrip().startswith("#")]
     if len(keep) != len(head.splitlines(True)):
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write("".join(keep) + mark + tail)
+        common.write_text(path, "".join(keep) + mark + tail)
 
 
+@common.edits
 def set_film_pool(profile, slug, title, pool, on, films):
     """Put a film in a pool or take it out. Returns an error or None."""
     if not re.match(r"^[a-z0-9-]+$", slug or ""):
@@ -217,9 +224,11 @@ def web(profile, name, films):
     prof, rows = common.load_profile(profile), common.read_db_grades(profile)
     entry = prof["pools"].get(name) or {}
     asg = pools.assign(profile, rows, films)
-    hand = {s for s, _ in common.read_seeds(common.paths(profile, name).seeds, hand_only=True)}
+    hand = {}
+    for s, _ in common.read_seeds(common.paths(profile, name).seeds, hand_only=True):
+        hand.setdefault(s, len(hand) + 1)   # in the order they were picked
     out = []
-    for s in set(asg) | set(asg.also) | hand:
+    for s in set(asg) | set(asg.also) | set(hand):
         v = common.verdict(rows[s]) if s in rows else None
         if name not in pools.pools_of(asg, s) and s not in hand:
             continue
@@ -227,7 +236,8 @@ def web(profile, name, films):
             continue
         kind, val = v[:2] if v else (None, None)
         out.append({"slug": s, "title": (films.get(s) or {}).get("title") or (rows.get(s) or {}).get("title") or s,
-                    "ts": (rows.get(s) or {}).get("ts") or 0, "hand": s in hand,
+                    "ts": (rows.get(s) or {}).get("ts") or 0, "hand": hand.get(s, 0),
+                    "year": (films.get(s) or {}).get("year"),
                     "v": None if not v else {"side": "L", "lv": "nv"} if kind == "never"
                     else {"side": "L" if kind == "interest" else "R", "lv": int(val)}})
     out.sort(key=lambda f: (f["ts"], f["slug"]))
@@ -236,6 +246,7 @@ def web(profile, name, films):
             "state": (_read_json(_web_path(profile, name)) or {}).get("state") or {}}
 
 
+@common.edits
 def save_web(profile, name, state, **kw):
     """Keep what was said in a pool's web. `feelings` steer its next recut;
     None puts back whatever the pool had before the web was used."""
@@ -250,9 +261,7 @@ def save_web(profile, name, state, **kw):
     data = {"base": base, "state": {"text": str(state.get("text") or "")[:500], "exclude": lst("exclude"), "skip": lst("skip"),
                                     "pulls": state.get("pulls") if isinstance(state.get("pulls"), dict) else {}, "reacts": reacts}}
     path = _web_path(profile, name)
-    with open(path + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
+    common.write_text(path, json.dumps(data, ensure_ascii=False))
     if "feelings" not in kw:
         return
     intake.save_notes(profile, name, [r for r in reacts if r.get("note")])

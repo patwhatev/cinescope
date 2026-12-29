@@ -13,6 +13,24 @@ import common
 import parse
 
 
+def add_countries():
+    """Films stored before parse.py read the country: fill it in from the
+    cached pages. The server does this as it starts; it only has work once."""
+    todo = {}
+    for slug, f in common.load_films().items():
+        if "countries" in f:
+            continue
+        path = os.path.join(common.DATA, "cache", slug.replace("/", "_") + ".html.gz")
+        try:
+            with gzip.open(path, "rt", encoding="utf-8", errors="replace") as fh:
+                todo[slug] = dict(f, countries=parse.countries(parse._ld_json(fh.read())))
+        except (OSError, EOFError, ValueError):
+            pass   # no page, or a damaged one; the next crawl of it brings the country
+    if todo:
+        common.save_films(todo)
+    return len(todo)
+
+
 def main():
     films = common.load_films()
     updated = 0

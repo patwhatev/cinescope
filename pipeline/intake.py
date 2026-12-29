@@ -575,6 +575,7 @@ def film_card(r):
             "dirs": [n for _, n in r.get("directors") or []][:2],
             "genres": [n for _, n in r.get("genres") or []][:3],
             "cast": (r.get("cast_billed") or [n for _, n in r.get("cast") or []])[:3],
+            "countries": r.get("countries") or [],
             "runtime": r.get("runtime"), "synopsis": (r.get("synopsis") or "")[:420]}
 
 
@@ -602,11 +603,7 @@ def draft_path(profile, did):
 
 def save_draft(profile, did, data):
     path = draft_path(profile, did)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "%s.%d.tmp" % (path, threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(dict(data, id=did, ts=int(time.time() * 1000)), fh, ensure_ascii=False)
-    os.replace(tmp, path)
+    common.write_text(path, json.dumps(dict(data, id=did, ts=int(time.time() * 1000)), ensure_ascii=False))
 
 
 def load_draft(profile, did):
@@ -731,6 +728,7 @@ def clean_criteria(c):
     return out
 
 
+@common.edits
 def create_pool(profile, name, description, seeds, criteria, lean=None, title=None):
     """Write the pool. `seeds` = [{slug, title, year}] already resolved.
     Returns an error string, or None."""
@@ -780,10 +778,10 @@ def save_notes(profile, name, notes):
                         "note": str(n["note"]).strip()[:240], "why": ids("why"), "drop": ids("drop")})
     path = os.path.join(common.paths(profile, name).pool_dir, "notes.json")
     if out or os.path.exists(path):
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False, indent=1)
+        common.write_text(path, json.dumps(out, ensure_ascii=False, indent=1))
 
 
+@common.edits
 def create_profile(name, scale="standard"):
     if not common.NAME_RE.match(name or ""):
         return "profile name: lowercase letters, digits, - or _"

@@ -120,6 +120,7 @@ _rx = {k: re.compile(r"\b(?:%s)\b" % v[3], re.I) for k, v in FEELINGS.items()}
 _NOT = re.compile(r"(?:\bnot?|\bnothing|\bnever|n[’']t|\bwithout|\bisn[’']?t|\bless|\bhardly|\blacks?)\s+(?:\w+\s+){0,2}$", re.I)
 _lock = threading.Lock()
 _state = {}
+SMALL = 500
 
 
 def _clean(s):
@@ -190,6 +191,8 @@ def _rank(films, raw):
                 for k, x in val[n].items():
                     blend[k] += 0.3 * x / len(ns)
         out[s] = blend
+    if not out:         # a fresh install, before the first film is looked up
+        return {}
     for k in IDS:
         xs = sorted(v[k] for v in out.values())
         lo, hi = xs[int(len(xs) * 0.6)], xs[int(len(xs) * 0.975)]
@@ -201,8 +204,10 @@ def _rank(films, raw):
 def load(films):
     """{slug: {feeling: 0..1}} for the catalogue. Reads each page once, then
     keeps the result in data/feelings.json. A crawl adds films every second;
-    once there's an answer, new ones are read behind it, never in its way."""
-    if "v" in _state:
+    once there's an answer, new ones are read behind it, never in its way.
+    A small catalogue is quick to read, and on a new machine it's all there is,
+    so that one is always read in full."""
+    if _state.get("n", 0) >= SMALL and "v" in _state:
         if _state["n"] != sum(1 for f in films.values() if not f.get("dead") and f.get("title")) \
                 and not _state.get("busy") and time.time() - _state["at"] > 60:
             _state["busy"] = True

@@ -53,8 +53,7 @@ def main():
             continue
         lines.append("%-34s | %.1f | %s grading: %s" % (slug, weight, tier, title))
 
-    with open(PATH, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
+    common.write_text(PATH, "\n".join(lines) + "\n")
 
     heavy = sum(1 for _, w, _, _ in promoted if w >= 1.0)
     light = len(promoted) - heavy

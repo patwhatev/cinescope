@@ -35,6 +35,7 @@ interest, never, pool, ts} -- see common.verdict; `pool` is the reel it was
 graded in).
 """
 import argparse
+import errno
 import json
 import mimetypes
 import os
@@ -301,6 +302,35 @@ def start_pipeline(profile, pool, queue=False):
                               pool=pool, started_at=time.time(), done_at=None)
     threading.Thread(target=_run_pipeline, args=(profile, pool), daemon=True).start()
     return True
+
+
+# A pool searches again by itself once it has this many new verdicts to learn
+# from, or a few once its reel has nearly run out. CINESCOPE_AUTO=0 stops it.
+AUTO_AFTER = int(os.environ.get("CINESCOPE_AUTO", "25"))
+_auto_lock, _auto_at = threading.Lock(), {}
+
+
+def auto_search(profile, slug):
+    """After a verdict on `slug`: start a search for any pool that's due one."""
+    if not AUTO_AFTER or not _auto_lock.acquire(blocking=False):
+        return
+    try:
+        import poolops
+        import pools
+        asg = pools.assign(profile, common.read_db_grades(profile), films())
+        mine = pools.pools_of(asg, slug)
+        for p in poolops.overview(profile, films())["pools"]:
+            key = (profile, p["name"])
+            due = p["new"] >= AUTO_AFTER or (p["to_grade"] <= 5 and p["new"] >= 3)
+            # The wait keeps a search that fails from starting over on every verdict.
+            if p["name"] in mine and not p["archived"] and p["cut_at"] and due \
+                    and not touching(*key) and time.time() - _auto_at.get(key, 0) > 300:
+                _auto_at[key] = time.time()
+                start_pipeline(profile, p["name"], queue=True)
+    except Exception as e:
+        print("  ! automatic search: %r" % e)
+    finally:
+        _auto_lock.release()
 
 
 def touching(profile, pool):
@@ -572,6 +602,7 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_error(404, "not found")
 
+    @common.edits
     def _edit_profile(self, profile, what):
         import profile_page
         path = common.avatar_path(profile)
@@ -815,14 +846,15 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json(400, {"error": "bad json"})
             row = common.save_grade(profile, grade_row(profile, slug, body), undo=bool(body.get("undo")))
+            if not body.get("undo") and common.verdict(row):
+                threading.Thread(target=auto_search, args=(profile, slug), daemon=True).start()
             return self._json(200, dict(row, ok=True))
 
         if len(parts) == 4 and parts[3] == "reweigh":
             pool = (query.get("pool") or [common.MIX])[0]
             if pool != common.MIX and not valid_pool(profile, pool):
                 return self._json(400, {"error": "no such pool"})
-            if not start_pipeline(profile, pool):
-                return self._json(409, {"error": "already running"})
+            start_pipeline(profile, pool, queue=True)   # waits its turn if another is going
             return self._json(200, {"ok": True, "started": True})
 
         self.send_error(404, "not found")
@@ -834,10 +866,20 @@ def main():
     ap.add_argument("--lan", action="store_true", help="listen on all interfaces, not just localhost")
     args = ap.parse_args()
     addr = ("0.0.0.0" if args.lan else "127.0.0.1", args.port)
-    httpd = ThreadingHTTPServer(addr, Handler)
-    print("Dailies running at http://127.0.0.1:%d  (ctrl-C to stop)" % args.port)
-    print("profiles: %s" % (", ".join(common.list_profiles()) or
-                            "none yet -- python3 pipeline/profiles.py new <name>"))
+    import reparse
+    n = reparse.add_countries()
+    if n:
+        print("added the country to %d films" % n)
+    try:
+        httpd = ThreadingHTTPServer(addr, Handler)
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE:
+            raise
+        sys.exit("Port %d is taken. Cinescope may be running already: http://localhost:%d\n"
+                 "To use another port:  ./serve.sh --port %d" % (args.port, args.port, args.port + 1))
+    print("Cinescope is running. Open http://localhost:%d  (ctrl-C to stop)" % args.port)
+    print("Your data is in %s" % common.PROFILES)
+    print("profiles: %s" % (", ".join(common.list_profiles()) or "none yet, the page will ask who you are"), flush=True)
     # Reading how every film feels takes about 20 seconds the first time only.
     import feelings
     threading.Thread(target=lambda: feelings.load(films()), daemon=True).start()

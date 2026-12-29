@@ -60,7 +60,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const P = '/p/' + encodeURIComponent(D.profile), API = '/api' + P;
 const S = {pools: null, drafts: [], edit: null, del: null, sort: 'mine', run: null};
 try{ S.sort = localStorage.getItem('cinescope-poolsort') || 'mine'; }catch(e){}
-const SORTS = [['mine', 'My order'], ['recent', 'Recently cut'], ['todo', 'Most to grade'], ['hits', 'Hit rate']];
+const SORTS = [['mine', 'My order'], ['recent', 'Recently searched'], ['todo', 'Most to grade'], ['hits', 'Hit rate']];
 const BY = {recent: p => p.cut_at || 0, todo: p => p.to_grade, hits: p => p.hit_rate == null ? -1 : p.hit_rate};
 
 async function call(path, body){
@@ -70,7 +70,7 @@ async function call(path, body){
   }catch(e){ $('#err').textContent = 'The server didn’t answer. Is serve.sh running?'; return {error: 1}; }
 }
 async function load(){ const d = await call('/pools'); if(!d.error){ S.pools = d.pools; S.drafts = d.drafts; draw(); } }
-const ago = ts => { if(!ts) return 'not cut yet'; const d = Math.floor((Date.now() - ts) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d < 60 ? d + ' days ago' : Math.round(d / 30) + ' months ago'; };
+const ago = ts => { if(!ts) return 'never'; const d = Math.floor((Date.now() - ts) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d < 60 ? d + ' days ago' : Math.round(d / 30) + ' months ago'; };
 const art = ps => `${[0,1,2,3].map(i => `<i${ps[i] ? ` style="background-image:url('${esc(encodeURI(ps[i]).replace(/'/g, '%27'))}')"` : ''}></i>`).join('')}`;
 const busy = p => S.run && ((S.run.running && (S.run.pool === p.name || S.run.pool === 'mix')) || (S.run.queued || []).includes(p.name));
 
@@ -79,10 +79,10 @@ function card(p, i, n){
   let bd;
   if(S.edit === p.name) bd = `<form data-n="${esc(p.name)}"><input type="text" name="title" value="${esc(p.title)}" maxlength="48" aria-label="Name"><input type="text" name="description" value="${esc(p.description)}" maxlength="200" placeholder="What is it for?" aria-label="Description"><div><button class="btn2">Save</button><button type="button" class="btn2" data-a="cancel">Cancel</button></div></form>`;
   else if(S.del === p.name) bd = `<div class="confirm"><b>Delete ${esc(p.title)}?</b><span>Its reel and settings go. Your ${p.verdicts} verdict${p.verdicts === 1 ? '' : 's'} stay and move to your other pools.</span><div><button class="btn2 bad" data-a="reallydel" data-n="${esc(p.name)}">Delete</button><button class="btn2" data-a="cancel">Keep it</button></div></div>`;
-  else bd = `<h3><a href="${url}">${esc(p.title)}</a></h3>${busy(p) ? '<span class="badge"><span class="spin"></span>Searching deeper</span>' : ''}
+  else bd = `<h3><a href="${url}">${esc(p.title)}</a></h3>${busy(p) ? '<span class="badge"><span class="spin"></span>Finding new films</span>' : ''}
     ${p.description ? `<p class="ds">${esc(p.description)}</p>` : ''}
     <div class="st"><span><b>${p.to_grade}</b>to grade</span><span><b>${p.verdicts}</b>verdicts</span><span title="Share of the films you’ve seen here that you liked"><b>${p.hit_rate == null ? '–' : p.hit_rate + '%'}</b>hit rate</span><span><b>${p.seeds}</b>seeds</span></div>
-    <span class="sub" style="margin:0">Last cut ${ago(p.cut_at)}</span>`;
+    <span class="sub" style="margin:0">Last searched ${ago(p.cut_at)}</span>`;
   const f = p.archived
     ? `<button data-a="restore" data-n="${esc(p.name)}">Bring back</button><button class="danger" data-a="del" data-n="${esc(p.name)}">Delete</button>`
     : `<button data-a="edit" data-n="${esc(p.name)}">Rename</button><button data-a="archive" data-n="${esc(p.name)}">Archive</button><button class="danger" data-a="del" data-n="${esc(p.name)}">Delete</button>`
@@ -131,11 +131,13 @@ document.addEventListener('dragstart', e => { const c = e.target.closest?.('[dat
 document.addEventListener('dragover', e => { const c = e.target.closest?.('[data-card][draggable]'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if(dragging && c){ e.preventDefault(); if(c.dataset.card !== dragging) c.classList.add('over'); } });
 document.addEventListener('drop', e => { const c = e.target.closest?.('[data-card][draggable]'); if(!dragging || !c) return; e.preventDefault(); const o = liveNames(), to = o.indexOf(c.dataset.card); o.splice(o.indexOf(dragging), 1); o.splice(to, 0, dragging); move(o); });
 document.addEventListener('dragend', () => { dragging = null; document.querySelectorAll('.drag,.over').forEach(x => x.classList.remove('drag', 'over')); });
-async function watch(){
+let watchT;
+async function watch(now){
+  clearTimeout(watchT);
   const was = S.run && S.run.running;
   try{ S.run = await (await fetch(API + '/reweigh', {cache: 'no-store'})).json(); }catch(e){}
-  if(S.pools && !S.edit && !S.del && (was || (S.run && S.run.running))) load();
-  setTimeout(watch, S.run && S.run.running ? 5000 : 20000);
+  if(S.pools && !S.edit && !S.del && (now || was || (S.run && S.run.running))) load();
+  watchT = setTimeout(watch, S.run && S.run.running ? 5000 : 20000);
 }
 load(); watch();
 </script>

@@ -137,7 +137,7 @@ def clean(body):
                    for r in lst("reacts")[:200] if isinstance(r, dict) and ok(r.get("slug")) and num(r.get("w"))],
         "exclude": {s for s in lst("exclude")[:600] if ok(s)},
         "wall": body.get("wall") is True, "cut": common.clean_cut(body.get("cut")),
-        "skip": list(dict.fromkeys(ids(body.get("skip")))), "shown": {s for s in lst("shown")[:60] if ok(s)},
+        "skip": list(dict.fromkeys(ids(body.get("skip")))), "shown": {s for s in lst("shown")[:60] if ok(s)}, "hold": ids(body.get("hold"))[:6],
         "picks": intake.clean_criteria(body.get("picks") if isinstance(body.get("picks"), dict) else {}),
     }
     for r in st["reacts"]:
@@ -157,7 +157,7 @@ def think(films, cfg, body, graded=()):
             linked.setdefault(n, films[r["slug"]].get("title"))
         themes.append((r["w"], _themes(space, films[r["slug"]])))
 
-    left = collections.Counter()    # films on offer per decade, for the Filters menu
+    left, by_genre = collections.Counter(), collections.Counter()    # films on offer, for the Filters menu
     rows, opening = [], len(st["reacts"]) < 3
     for s, v in V.items():
         f = films.get(s)
@@ -165,6 +165,8 @@ def think(films, cfg, body, graded=()):
             continue
         if s not in seen and s not in graded and common.in_cut(f, dict(st["cut"], decs=()), cfg):
             left[common.decade(f)] += 1
+        if s not in seen and s not in graded and common.in_cut(f, dict(st["cut"], genres=()), cfg):
+            by_genre.update(n for _, n in f.get("genres") or [])
         if not common.in_cut(f, st["cut"], cfg):
             continue
         x = fit(v, b) if b else 0.0
@@ -191,7 +193,7 @@ def think(films, cfg, body, graded=()):
 
     fresh = [(x, s) for x, s in rows if s not in seen and s not in graded]
     reel = spread(fresh, V, films, 10, 0.12)
-    out = {"beliefs": b, "decades": {d: n for d, n in left.items() if d}, "readback": readback(b), "reel": [card(s) for s in reel],
+    out = {"beliefs": b, "decades": {d: n for d, n in left.items() if d}, "genres": dict(by_genre), "readback": readback(b), "reel": [card(s) for s in reel],
            "threads": threads(b, rows, V, films, likes, seen, graded, st), "unread": unread(st["text"])}
     out["reacted"] = {r["slug"]: card(r["slug"]) for r in st["reacts"][-60:] if r["slug"] in films}
     if st["wall"]:
@@ -249,12 +251,15 @@ def threads(b, rows, V, films, likes, seen, graded, st):
     top = [k for k in top if st["pulls"].get(k, 0) >= 0]
     turn = {k: i for i, k in enumerate(st["skip"])}      # longest ago first
     top = [k for k in top if k not in turn] + sorted((k for k in top if k in turn), key=turn.get)
+    # Branches already on screen come first, so each can refill its own gaps.
+    hold = [k for k in st["hold"] if st["pulls"].get(k, 0) >= 0]
+    top = hold + [k for k in top if k not in hold]
     out, used = [], set(st["shown"])
     for k in top:
         if sum(1 for t in out if t["films"]) == 6:
             break
         mine = [r["slug"] for r in likes if V.get(r["slug"], {}).get(k, 0) >= 0.4]
-        new = sorted(((0.6 * V[s].get(k, 0) + x, s) for x, s in rows[:400]
+        new = sorted(((0.6 * V[s].get(k, 0) + x, s) for x, s in (rows if k in hold else rows[:400])
                       if V[s].get(k, 0) >= 0.5 and s not in seen and s not in graded and s not in used), reverse=True)[:3]
         # A branch already on screen may only need its place kept; the page
         # never starts a new one without films.

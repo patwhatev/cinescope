@@ -25,11 +25,13 @@ weights, once it has enough grades for tune.py to learn them).
 import collections
 import contextlib
 import copy
+import functools
 import hashlib
 import json
 import os
 import re
 import sqlite3
+import threading
 
 try:
     import fcntl
@@ -85,14 +87,58 @@ def load_profile(profile=None):
         return json.load(fh)
 
 
-def save_profile(data, profile=None):
-    path = os.path.join(profile_dir(profile), "profile.json")
+def write_text(path, text):
+    """Replace a file in one step, so a crash or a power cut leaves the old
+    version or the new one, never half of either."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
-        fh.write("\n")
-    os.replace(tmp, path)
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+_edit_lock, _edit_held = threading.RLock(), threading.local()
+
+
+@contextlib.contextmanager
+def editing():
+    """Hold this around read-change-write of a profile. The server's requests
+    and a recut's own process both do that, and without it the slower one
+    would put back what the other had just changed. Safe to nest."""
+    with _edit_lock:
+        depth = getattr(_edit_held, "n", 0)
+        fh = None
+        if not depth and fcntl:
+            os.makedirs(PROFILES, exist_ok=True)
+            fh = open(os.path.join(PROFILES, ".lock"), "w")
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        _edit_held.n = depth + 1
+        try:
+            yield
+        finally:
+            _edit_held.n = depth
+            if fh:
+                fh.close()
+
+
+def edits(fn):
+    """@edits: the whole function runs inside editing()."""
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        with editing():
+            return fn(*a, **kw)
+    return run
+
+
+def save_profile(data, profile=None):
+    write_text(os.path.join(profile_dir(profile), "profile.json"),
+               json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def pools(profile=None):
@@ -219,6 +265,7 @@ def config(pool=None, profile=None):
     return cfg
 
 
+@edits
 def set_pool_setting(key, value, pool=None, profile=None):
     prof = load_profile(profile)
     pool = pool or pool_name(profile)
@@ -332,10 +379,11 @@ def decade(rec):
 
 
 def clean_cut(c):
-    """The Filters menu's choice, checked: {"gems": bool, "decs": set}."""
+    """The Filters menu's choice, checked: {"gems": bool, "decs": set, "genres": set}."""
     c = c if isinstance(c, dict) else {}
     ds = c.get("decs") if isinstance(c.get("decs"), list) else []
-    return {"gems": c.get("gems") is True, "decs": {d for d in ds if isinstance(d, int) and 1940 <= d <= 2090}}
+    gs = c.get("genres") if isinstance(c.get("genres"), list) else []
+    return {"gems": c.get("gems") is True, "genres": {g for g in gs[:40] if isinstance(g, str)}, "decs": {d for d in ds if isinstance(d, int) and 1940 <= d <= 2090}}
 
 
 def is_gem(rec, cfg):
@@ -343,7 +391,8 @@ def is_gem(rec, cfg):
 
 
 def in_cut(rec, cut, cfg):
-    return (not cut["gems"] or is_gem(rec, cfg)) and (not cut["decs"] or decade(rec) in cut["decs"])
+    return (not cut["gems"] or is_gem(rec, cfg)) and (not cut["decs"] or decade(rec) in cut["decs"]) \
+        and (not cut["genres"] or any(n in cut["genres"] for _, n in rec.get("genres") or []))
 
 
 def is_junk(rec, cfg=None):
@@ -633,7 +682,7 @@ GRADE_DB_COLUMNS = ["slug", "title", "grade", "status", "rating", "interest",
 def grades_db(profile=None):
     path = os.path.join(profile_dir(profile), "grades.db")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=30)
     conn.execute("""CREATE TABLE IF NOT EXISTS grades(
         slug TEXT PRIMARY KEY, title TEXT, grade INTEGER, status TEXT,
         rating INTEGER, interest INTEGER, never INTEGER, pool TEXT, ts INTEGER
